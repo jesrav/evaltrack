@@ -112,6 +112,36 @@ def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
     result.stdout.fnmatch_lines(["*_Evaluator, which gave every case a single result*"])
 
 
+def test_a_case_the_pass_rate_evaluator_gave_no_assertion_fails_the_test(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    source = make_eval_source(
+        name="test_rules",
+        marker='@pytest.mark.evaltrack(evaluator_pass_rates={"_Evaluator": 0.5})',
+        preamble="""\
+class _Always(Evaluator):
+    def evaluate(self, ctx):
+        return True
+""",
+        evaluator="""\
+if ctx.inputs == "nothing expected":
+    return {}
+return {"height": True, "floors": True}
+""",
+        body="""\
+dataset = Dataset(
+    name="d",
+    cases=[Case(name="full", inputs="x"), Case(name="empty", inputs="nothing expected")],
+    evaluators=[_Evaluator(), _Always()],
+)
+evaltrack.run(lambda: asyncio.run(dataset.evaluate(_task)))
+""",
+    )
+    result, _ = run_eval_session(pytester, tmp_path, source)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*gave a case no result: _Evaluator for 'empty'*"])
+
+
 # --- evaluator labels: recorded, never gated ---
 
 

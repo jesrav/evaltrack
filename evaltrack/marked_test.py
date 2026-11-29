@@ -24,6 +24,7 @@ from evaltrack.core.gate import (
 )
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
+    raise_on_cases_without_pass_rate_results,
     raise_on_pass_rates_over_one_result,
     raise_on_unmatched_pass_rates,
 )
@@ -184,6 +185,9 @@ class MarkedTest:
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
         eval_round = apply_score_bars(eval_round, self.settings.score_bars)
         raise_on_unmatched_pass_rates(eval_round, self.settings.evaluator_pass_rates)
+        raise_on_cases_without_pass_rate_results(
+            eval_round, self.settings.evaluator_pass_rates
+        )
         raise_on_pass_rates_over_one_result(
             eval_round, self.settings.evaluator_pass_rates
         )

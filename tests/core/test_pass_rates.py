@@ -6,6 +6,7 @@ from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttempt
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
+    raise_on_cases_without_pass_rate_results,
     raise_on_pass_rates_over_one_result,
     raise_on_unmatched_pass_rates,
 )
@@ -190,3 +191,27 @@ class TestRefusals:
         raise_on_pass_rates_over_one_result(
             _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
         )
+
+    def test_a_case_the_named_evaluator_gave_no_result_is_refused(self) -> None:
+        """Left alone, the case passes on its other results, unjudged by the
+        evaluator the rate names."""
+        other = {"cited": _assertion(True, evaluator=EvaluatorInfo(name="Other"))}
+        with pytest.raises(EvalDefinitionError, match="RulesFound for 'c1'"):
+            raise_on_cases_without_pass_rate_results(
+                _round(_THREE_OF_FOUR, other), {"RulesFound": 0.9}
+            )
+
+    def test_a_round_in_which_every_case_has_a_result_is_accepted(self) -> None:
+        raise_on_cases_without_pass_rate_results(
+            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
+        )
+
+    def test_a_crashed_case_is_not_reported_as_given_no_result(self) -> None:
+        crashed = RoundAttempt(
+            case_id="crashed", errors=[AttemptErrorRecord(message="boom")]
+        )
+        eval_round = EvalRound(
+            runner=FAKE_RUNNER,
+            attempts=[RoundAttempt(case_id="c", results=_THREE_OF_FOUR), crashed],
+        )
+        raise_on_cases_without_pass_rate_results(eval_round, {"RulesFound": 0.9})

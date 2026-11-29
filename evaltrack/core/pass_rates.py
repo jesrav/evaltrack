@@ -43,6 +43,39 @@ def raise_on_unmatched_pass_rates(
     )
 
 
+def raise_on_cases_without_pass_rate_results(
+    eval_round: EvalRound, marker_pass_rates: dict[str, float]
+) -> None:
+    """Refuse a case that a named evaluator gave no result.
+
+    A share of no assertions is no number, so the rate has nothing to gate on
+    there, and the case would pass on the evaluator's silence.
+    """
+    __tracebackhide__ = True
+    silent: dict[str, list[str]] = {}
+    for attempt in eval_round.attempts:
+        # An evaluator that raised has no results either, and the crash is
+        # what the reader needs.
+        if attempt.errored:
+            continue
+        answered = {result.evaluator.name for result in attempt.results.values()}
+        for name in marker_pass_rates:
+            if name not in answered and attempt.case_id not in silent.get(name, []):
+                silent.setdefault(name, []).append(attempt.case_id)
+    if silent:
+        described = "; ".join(
+            f"{name} for {', '.join(map(repr, case_ids))}"
+            for name, case_ids in sorted(silent.items())
+        )
+        raise EvalDefinitionError(
+            "evaltrack: evaluator_pass_rates names an evaluator that gave a "
+            f"case no result: {described}. A rate has no share to gate on "
+            "there, so the case would pass unjudged. Return at least one "
+            "assertion from the evaluator in every case, or drop the case from "
+            "the dataset."
+        )
+
+
 def raise_on_pass_rates_over_one_result(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
