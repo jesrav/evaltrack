@@ -1,4 +1,4 @@
-"""Example 11: one result per item, gated by the share that passed.
+"""Example 10: one result per item, gated by the share that passed.
 
 The task extracts rules from a planning document, and a case expects a list of
 them. Each evaluator here answers with one assertion per rule. On their own,
@@ -10,7 +10,7 @@ evaltrack records each evaluator as one score, the share that passed, with
 the rate as its bar. The dashboard shows the rules under it as a table,
 failures first.
 
-    uv run --with pytest-asyncio pytest examples/test_11_pass_rates.py
+    uv run --with pytest-asyncio pytest examples/test_10_pass_rates.py
     uv run evaltrack ui
 """
 

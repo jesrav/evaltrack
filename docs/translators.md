@@ -46,6 +46,22 @@ history, and no later read can separate them. Repeated attempts at one case are 
 share an id. Collisions are easy to produce, because a runner often names an unnamed case after its
 position or after the running test.
 
+### Items in a result's details
+
+A result's `details` holds anything the runner has to say about it. The dashboard and the report
+read one shape in it, `items`: a list of objects, one per thing the evaluator judged, each with a
+`status` string. They show it as a table under the reason.
+
+| Key       | Meaning                                                                                                                          |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `status`  | What happened to the item, in the evaluator's own words, such as `missing`, `wrong` or `matched`. Required.                      |
+| `ok`      | `false` when the item counts against the result, `true` when it counts for it. Leave it out for an item that counts neither way. |
+| any other | A column of the table, such as `expected`, `got` or `note`.                                                                      |
+
+The table puts the items that are not `ok` first and counts the items of each status. If one entry
+of `items` has no `status` string, the whole list is shown as plain JSON, like any other details.
+The marker's [`pass_rates`](./marker.md#pass-rates) records an evaluator's assertions in this shape.
+
 ---
 
 **Related:** [Eval runners](./eval-runners.md) · [The evaltrack marker](./marker.md)

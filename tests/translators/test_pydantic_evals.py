@@ -7,7 +7,6 @@ is where a pydantic-evals release that renames or reshapes something must fail.
 
 import asyncio
 from collections import Counter
-from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -17,13 +16,11 @@ from pydantic_evals import (
     increment_eval_metric,
     set_eval_attribute,
 )
-from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 from pydantic_evals.reporting import EvaluationReport
 
 from evaltrack.core.errors import EvalDefinitionError
-from evaltrack.core.eval_round import EvalRound, RoundAttempt
+from evaltrack.core.eval_round import EvalRound
 from evaltrack.translators.pydantic_evals import (
-    RESULT_DETAILS_ATTRIBUTE,
     TRANSLATOR,
     raise_on_duplicate_case_ids,
 )
@@ -255,92 +252,6 @@ class TestCaseMetricsAndAttributes:
         [attempt] = _translate(_evaluate([Case(name="c", inputs="a")])).attempts
         assert "metrics" not in attempt.details
         assert "attributes" not in attempt.details
-
-
-_MISSING_RULE = {"status": "missing", "ok": False, "expected": "roof_pitch 25"}
-
-
-@dataclass
-class _LeavesDetails(Evaluator[str, str, Any]):
-    """Scores 0.5 and leaves `details` under each of `names`, as an evaluator
-    that judges a set of items does."""
-
-    names: tuple[str, ...]
-    details: Any
-
-    def get_default_evaluation_name(self) -> str:
-        return "rules_found"
-
-    def evaluate(self, ctx: EvaluatorContext[str, str, Any]) -> EvaluationReason:
-        left = ctx.attributes.setdefault(RESULT_DETAILS_ATTRIBUTE, {})
-        for name in self.names:
-            left[name] = self.details
-        return EvaluationReason(value=0.5, reason="1 missing of 2")
-
-
-class TestResultDetails:
-    """pydantic-evals keeps only an evaluator's value and reason, so an evaluator
-    leaves anything more in its context's attributes.
-
-    Every report comes from a real run. The channel is the attributes dict that
-    the runner hands the evaluator and then reports, which a hand-built report
-    cannot pin.
-    """
-
-    def _attempts(
-        self, evaluator: _LeavesDetails, *, task: Any = None, repeat: int = 1
-    ) -> list[RoundAttempt]:
-        dataset = Dataset[str, str, Any](
-            name="d", cases=[Case(name="c", inputs="a")], evaluators=[evaluator]
-        )
-        report = asyncio.run(
-            dataset.evaluate(task or _identity_task, progress=False, repeat=repeat)
-        )
-        return _translate(report).attempts
-
-    def test_what_an_evaluator_left_for_its_result_is_that_results_details(
-        self,
-    ) -> None:
-        details = {"items": [_MISSING_RULE]}
-        [attempt] = self._attempts(_LeavesDetails(("rules_found",), details))
-        assert attempt.results["rules_found"].details == details
-
-    def test_details_given_to_a_result_are_not_also_kept_on_the_attempt(self) -> None:
-        [attempt] = self._attempts(_LeavesDetails(("rules_found",), {"items": []}))
-        assert "attributes" not in attempt.details
-
-    def test_the_tasks_own_attributes_stay_on_the_attempt(self) -> None:
-        [attempt] = self._attempts(
-            _LeavesDetails(("rules_found",), {"items": []}), task=_instrumented_task
-        )
-        assert attempt.details["attributes"] == {"model": "gpt-4o-mini"}
-
-    def test_details_for_a_name_no_result_carries_stay_on_the_attempt(self) -> None:
-        """A misspelt result name must not make the details vanish."""
-        [attempt] = self._attempts(_LeavesDetails(("rules_fonud",), {"items": []}))
-        assert attempt.results["rules_found"].details == {}
-        assert attempt.details["attributes"] == {
-            RESULT_DETAILS_ATTRIBUTE: {"rules_fonud": {"items": []}}
-        }
-
-    def test_details_that_are_not_a_dict_stay_on_the_attempt(self) -> None:
-        [attempt] = self._attempts(_LeavesDetails(("rules_found",), ["missing"]))
-        assert attempt.results["rules_found"].details == {}
-        assert attempt.details["attributes"] == {
-            RESULT_DETAILS_ATTRIBUTE: {"rules_found": ["missing"]}
-        }
-
-    def test_each_repeat_of_a_case_carries_its_own_details(self) -> None:
-        attempts = self._attempts(
-            _LeavesDetails(("rules_found",), {"items": [_MISSING_RULE]}), repeat=2
-        )
-        assert [a.results["rules_found"].details for a in attempts] == [
-            {"items": [_MISSING_RULE]}
-        ] * 2
-
-    def test_a_result_no_evaluator_left_details_for_has_none(self) -> None:
-        [attempt] = _translate(make_eval_report(scores={"quality": 0.9})).attempts
-        assert attempt.results["quality"].details == {}
 
 
 class TestRaiseOnDuplicateCaseNames:

@@ -58,7 +58,7 @@ are not recorded as results of their own, so the gate still reads every result.
 
 A named evaluator must answer with assertions only. Like a score bar, a rate applies only to the
 cases the evaluator has results for.
-[`examples/test_11_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_11_pass_rates.py)
+[`examples/test_10_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_pass_rates.py)
 is a runnable one.
 
 ## Exceptions

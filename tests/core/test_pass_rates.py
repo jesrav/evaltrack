@@ -94,9 +94,9 @@ class TestTheRecordedScore:
         detailed = EvaluatorResult(
             value=True, evaluator=_RULES_FOUND, details={"page": 23}
         )
-        [item] = _fold({"roof": detailed}, rate=1).results["RulesFound"].details[
-            "items"
-        ]
+        [item] = (
+            _fold({"roof": detailed}, rate=1).results["RulesFound"].details["items"]
+        )
         assert item["details"] == {"page": 23}
 
     def test_the_score_stands_where_the_evaluators_first_assertion_stood(self) -> None:

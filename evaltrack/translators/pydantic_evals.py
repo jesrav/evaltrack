@@ -6,19 +6,9 @@ row from 1 when the user named none. Under `repeat=N` the N expansions share a
 
 An assertion is its own verdict and a score is barred. A label is refused,
 since evaltrack gates on every result.
-
-pydantic-evals keeps only the value and the reason an evaluator returns. An
-evaluator that has more to say about its result writes it into the attributes
-of its context, under `RESULT_DETAILS_ATTRIBUTE` and the result's name:
-
-    ctx.attributes.setdefault("evaltrack.details", {})[name] = {"items": [...]}
-
-That becomes the result's `details`. It is a plain dict under a plain key, so
-the evaluator runs the same without evaltrack installed.
 """
 
 import importlib.metadata
-from collections.abc import Collection
 from typing import Any
 
 from pydantic_evals.evaluators import EvaluationResult, EvaluatorFailure
@@ -38,10 +28,6 @@ from evaltrack.core.results import (
 )
 
 NAME = "pydantic-evals"
-
-RESULT_DETAILS_ATTRIBUTE = "evaltrack.details"
-"""The key in `EvaluatorContext.attributes` under which an evaluator leaves the
-details of its results, as a dict keyed by result name."""
 
 # A task that raised is reported apart from the cases.
 _ReportAttempt = ReportCase | ReportCaseFailure
@@ -85,77 +71,46 @@ def _build_error(failure: EvaluatorFailure) -> AttemptErrorRecord:
     return AttemptErrorRecord(message=failure.error_message, evaluator=failure.name)
 
 
-def _split_result_details(
-    case: ReportCase, *, result_names: Collection[str]
-) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """The details evaluators left for their results, and the attributes without
-    them.
-
-    An entry that names no result of the case, or that is not a dict, stays in
-    the attributes. So a misspelt name is visible on the attempt, not dropped.
-    """
-    left = case.attributes.get(RESULT_DETAILS_ATTRIBUTE)
-    if not isinstance(left, dict):
-        return {}, case.attributes
-    by_result: dict[str, dict[str, Any]] = {}
-    unclaimed: dict[Any, Any] = {}
-    for name, details in left.items():
-        if name in result_names and isinstance(details, dict):
-            by_result[name] = details
-        else:
-            unclaimed[name] = details
-    attributes = {
-        key: value
-        for key, value in case.attributes.items()
-        if key != RESULT_DETAILS_ATTRIBUTE
-    }
-    if unclaimed:
-        attributes[RESULT_DETAILS_ATTRIBUTE] = unclaimed
-    return by_result, attributes
-
-
-def _build_results(
-    case: ReportCase, *, details: dict[str, dict[str, Any]]
-) -> dict[str, EvaluatorResult]:
-    return {
-        name: EvaluatorResult(
+def _build_results(case: Any) -> dict[str, EvaluatorResult]:
+    results: dict[str, EvaluatorResult] = {}
+    for name, result in case.assertions.items():
+        results[name] = EvaluatorResult(
             value=result.value,
             reason=result.reason,
             evaluator=_build_evaluator(result),
-            details=details.get(name, {}),
         )
-        for name, result in (*case.assertions.items(), *case.scores.items())
-    }
+    for name, result in case.scores.items():
+        results[name] = EvaluatorResult(
+            value=result.value,
+            reason=result.reason,
+            evaluator=_build_evaluator(result),
+        )
+    return results
 
 
-def _build_case_details(
-    case: ReportCase, *, attributes: dict[str, Any]
-) -> dict[str, Any]:
+def _build_case_details(case: ReportCase) -> dict[str, Any]:
     """The trace coordinates, plus what `increment_eval_metric` and
     `set_eval_attribute` gathered inside the task (token counts, cost, a model
     id). Nothing here is a judgment, so none of it becomes a result."""
     details = _build_details(case)
     if case.metrics:
         details["metrics"] = case.metrics
-    if attributes:
-        details["attributes"] = attributes
+    if case.attributes:
+        details["attributes"] = case.attributes
     return details
 
 
 def _translate_case(case: ReportCase) -> RoundAttempt:
-    result_details, attributes = _split_result_details(
-        case, result_names={*case.assertions, *case.scores}
-    )
     return RoundAttempt(
         case_id=_case_id(case),
         inputs=case.inputs,
         expected_output=case.expected_output,
         metadata=case.metadata,
         output=case.output,
-        results=_build_results(case, details=result_details),
+        results=_build_results(case),
         task_duration=case.task_duration,
         errors=[_build_error(f) for f in case.evaluator_failures],
-        details=_build_case_details(case, attributes=attributes),
+        details=_build_case_details(case),
     )
 
 

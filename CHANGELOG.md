@@ -11,21 +11,14 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
-- A pydantic-evals evaluator can leave details for its result in `ctx.attributes`, under
-  `"evaltrack.details"` and the result's name. evaltrack stores them as the result's `details`.
-- The dashboard and the report show `details["items"]` as a table under the reason, one row per item
-  the evaluator judged, failures first, with a count per status that filters the table. See
-  [Eval runners › An evaluator that judges a set of items](https://evaltrack.jesravnbol.dk/latest/eval-runners/#an-evaluator-that-judges-a-set-of-items).
-
 - The marker's `pass_rates`, for an evaluator that answers with one assertion per item. It gates
   each case on the share of the evaluator's assertions that passed, and records that share as one
   score with the assertions as its items. See
   [The marker › Pass rates](https://evaltrack.jesravnbol.dk/latest/marker/#pass-rates).
-
-### Changed
-
-- For pydantic-evals, an attribute named `evaltrack.details` is no longer stored in the attempt's
-  `details["attributes"]` when it names a result. It is stored on that result.
+- The dashboard and the report show `details["items"]` on a result as a table under the reason, one
+  row per item the evaluator judged, failures first, with a count per status that filters the table.
+  See
+  [Translators › Items in a result's details](https://evaltrack.jesravnbol.dk/latest/translators/#items-in-a-results-details).
 
 ## [0.5.0] - 2026-10-25
 
