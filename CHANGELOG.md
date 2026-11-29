@@ -13,7 +13,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - The marker's `evaluator_pass_rates`, for an evaluator that answers with one assertion per item. It
   gates each case on the share of the evaluator's assertions that passed, and records that share as
-  one score with the assertions as its items. See
+  one score with the assertions as its items. An item that can pass in part is a number from 0 to 1,
+  and a rate of 0 records the share without gating. See
   [The marker › Evaluator pass rates](https://evaltrack.jesravnbol.dk/latest/marker/#evaluator-pass-rates).
 - The dashboard and the report show `details["items"]` on a result as a table under the reason, one
   row per item the evaluator judged, failures first, with a count per status that filters the table.

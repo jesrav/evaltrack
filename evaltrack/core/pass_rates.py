@@ -4,8 +4,11 @@ An evaluator that judges a set of items answers with one assertion per item.
 Gated one by one, a single item fails the case. `evaluator_pass_rates` names such an
 evaluator and the share of its assertions that must pass.
 
-`apply_pass_rates` folds those assertions into one score per attempt, named
-after the evaluator, with the rate as its bar. The assertions become the
+An item that can pass in part is a number from 0 to 1 instead, its credit, and
+counts as that much of a passed assertion.
+
+`apply_pass_rates` folds those results into one score per attempt, named
+after the evaluator, with the rate as its bar. The results become the
 score's `details["items"]`. So the gate still decides on every result, and a
 run stores nothing it did not store before.
 """
@@ -84,8 +87,9 @@ def apply_pass_rates(
     one score per attempt: the share that passed, barred at the rate.
 
     Raises:
-        EvalDefinitionError: when a named evaluator answered with a score, or
-            when another evaluator's result already has its name.
+        EvalDefinitionError: when a named evaluator answered with a number
+            outside 0 to 1, or when another evaluator's result already has its
+            name.
     """
     __tracebackhide__ = True
     if not marker_pass_rates:
@@ -135,21 +139,29 @@ def _fold(
     members: dict[str, EvaluatorResult], *, evaluator: str, rate: float, case_id: str
 ) -> EvaluatorResult:
     __tracebackhide__ = True
-    scores = sorted(name for name, result in members.items() if result.is_score)
-    if scores:
+    out_of_range = sorted(
+        name for name, result in members.items() if not 0 <= result.value <= 1
+    )
+    if out_of_range:
         raise EvalDefinitionError(
             f"evaltrack: evaluator_pass_rates names the evaluator {evaluator!r}, which "
-            f"answered case {case_id!r} with the score(s) {', '.join(scores)}. "
-            "A pass rate counts assertions. Return a bool per item, or bar the "
-            "scores with score_bars."
+            f"answered case {case_id!r} with a number outside 0 to 1 for "
+            f"{', '.join(out_of_range)}. A pass rate counts each item as a "
+            "share of a passed assertion. Return a bool per item, or a number "
+            "from 0 to 1 for an item that can pass in part, or bar the scores "
+            "with score_bars."
         )
-    failed = [name for name, result in members.items() if result.value is not True]
-    passed = len(members) - len(failed)
+    credits = {name: float(result.value) for name, result in members.items()}
+    passed = sum(1 for credit in credits.values() if credit == 1)
+    partial = [name for name, credit in credits.items() if 0 < credit < 1]
+    failed = [name for name, credit in credits.items() if credit == 0]
     first, *rest = (result.evaluator for result in members.values())
     return EvaluatorResult(
-        value=passed / len(members),
+        value=sum(credits.values()) / len(members),
         marker_bar=rate,
-        reason=f"{passed} of {len(members)} passed" + _describe_failed(failed),
+        reason=f"{passed} of {len(members)} passed"
+        + _describe("in part", partial)
+        + _describe("failed", failed),
         # Several instances of one evaluator, each built for its own item,
         # share a name and nothing else.
         evaluator=first
@@ -159,9 +171,9 @@ def _fold(
     )
 
 
-def _describe_failed(names: list[str], *, budget: int = 100) -> str:
-    """The failed items by name, as many as fit in `budget` characters and at
-    least one.
+def _describe(outcome: str, names: list[str], *, budget: int = 100) -> str:
+    """The items with one outcome by name, as many as fit in `budget` characters
+    and at least one.
 
     By length rather than by count: a reason is cut to one short line where a
     failure is reported, and a cut inside the list loses the count of the rest.
@@ -175,16 +187,22 @@ def _describe_failed(names: list[str], *, budget: int = 100) -> str:
         shown.append(name)
     rest = len(names) - len(shown)
     more = f" and {rest} more" if rest else ""
-    return f", failed: {', '.join(shown)}{more}"
+    return f", {outcome}: {', '.join(shown)}{more}"
 
 
 def _item(name: str, result: EvaluatorResult) -> dict[str, Any]:
-    """One assertion in the shape the dashboard shows as a table row."""
-    item: dict[str, Any] = {
-        "status": "passed" if result.value else "failed",
-        "ok": result.value,
-        "name": name,
-    }
+    """One result in the shape the dashboard shows as a table row."""
+    credit = float(result.value)
+    item: dict[str, Any]
+    if 0 < credit < 1:
+        # No `ok`: an item passed in part counts neither for nor against.
+        item = {"status": "partial", "credit": credit, "name": name}
+    else:
+        item = {
+            "status": "passed" if credit else "failed",
+            "ok": bool(credit),
+            "name": name,
+        }
     if result.reason is not None:
         item["reason"] = result.reason
     if result.details:

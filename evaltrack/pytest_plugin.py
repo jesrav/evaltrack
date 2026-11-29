@@ -169,8 +169,9 @@ def _reject_bool(value: object) -> object:
 
 _ScoreBarValue = Annotated[FiniteFloat, BeforeValidator(_reject_bool)]
 
-# A rate of 0 passes a case in which every item failed, so it gates nothing.
-_PassRateValue = Annotated[_ScoreBarValue, Field(gt=0, le=1)]
+# A rate of 0 gates nothing, as a score bar of 0 does: the share and its items
+# are recorded for an evaluator whose level is not decided yet.
+_PassRateValue = Annotated[_ScoreBarValue, Field(ge=0, le=1)]
 
 
 class MarkerKwargs(BaseModel):

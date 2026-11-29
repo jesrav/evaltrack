@@ -283,11 +283,10 @@ _BAD_MARKER_KWARGS = [
         ["score_bars: ", "dictionary"],
         id="non-dict-score-bars",
     ),
-    # A rate of 0 passes a case in which every item failed.
     pytest.param(
-        dict(evaluator_pass_rates={"RulesFound": 0}),
-        ["evaluator_pass_rates.RulesFound: ", "greater than 0"],
-        id="pass-rate-at-zero",
+        dict(evaluator_pass_rates={"RulesFound": -0.1}),
+        ["evaluator_pass_rates.RulesFound: ", "greater than or equal to 0"],
+        id="pass-rate-below-zero",
     ),
     pytest.param(
         dict(evaluator_pass_rates={"RulesFound": 1.5}),

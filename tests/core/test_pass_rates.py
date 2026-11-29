@@ -22,6 +22,10 @@ def _assertion(
     return EvaluatorResult(value=value, reason=reason, evaluator=evaluator)
 
 
+def _credit(value: float, *, reason: str | None = None) -> EvaluatorResult:
+    return EvaluatorResult(value=value, reason=reason, evaluator=_RULES_FOUND)
+
+
 def _round(*attempts: dict[str, EvaluatorResult]) -> EvalRound:
     """One attempt per dict of results, at cases named `c0`, `c1` and so on."""
     return EvalRound(
@@ -70,6 +74,17 @@ class TestTheGate:
         assert attempt.results["RulesFound"].value == float(value)
         assert attempt.passed is value
 
+    def test_a_rate_of_zero_passes_a_case_in_which_every_item_failed(self) -> None:
+        """It records the share for an evaluator whose level is not decided."""
+        attempt = _fold({"height": _assertion(False)}, rate=0)
+        assert attempt.results["RulesFound"].value == 0.0
+        assert attempt.passed is True
+
+    def test_an_item_passed_in_part_counts_as_its_credit(self) -> None:
+        results = {**_THREE_OF_FOUR, "roof": _credit(0.5)}
+        assert _fold(results, rate=0.875).passed is True
+        assert _fold(results, rate=0.9).passed is False
+
     def test_each_case_is_judged_on_its_own_assertions(self) -> None:
         eval_round = apply_pass_rates(
             _round(_THREE_OF_FOUR, {"height": _assertion(False)}), {"RulesFound": 0.75}
@@ -95,6 +110,27 @@ class TestTheRecordedScore:
             "reason": "no roof rule returned",
         }
         assert items[0] == {"status": "passed", "ok": True, "name": "height"}
+
+    def test_an_item_passed_in_part_is_kept_with_its_credit(self) -> None:
+        results = {
+            **_THREE_OF_FOUR,
+            "use": _credit(0.5, reason="surfaced as text"),
+            "pitch": _credit(1.0),
+            "fence": _credit(0.0),
+        }
+        score = _fold(results, rate=0.5).results["RulesFound"]
+        assert score.value == 4.5 / 7
+        assert score.reason == "4 of 7 passed, in part: use, failed: roof, fence"
+        assert score.details["items"][4:] == [
+            {
+                "status": "partial",
+                "credit": 0.5,
+                "name": "use",
+                "reason": "surfaced as text",
+            },
+            {"status": "passed", "ok": True, "name": "pitch"},
+            {"status": "failed", "ok": False, "name": "fence"},
+        ]
 
     def test_the_reason_names_the_failed_items_that_fit_and_counts_the_rest(
         self,
@@ -166,13 +202,11 @@ class TestTheRecordedScore:
 
 
 class TestRefusals:
-    def test_a_score_from_the_named_evaluator_is_refused(self) -> None:
-        """A share of assertions has no place for a number."""
-        results = {
-            **_THREE_OF_FOUR,
-            "recall": EvaluatorResult(value=0.75, evaluator=_RULES_FOUND),
-        }
-        with pytest.raises(EvalDefinitionError, match="the score.s. recall"):
+    @pytest.mark.parametrize("value", [1.5, -0.25, 42.0])
+    def test_a_number_outside_zero_to_one_is_refused(self, value: float) -> None:
+        """It is a score of its own, not a share of a passed assertion."""
+        results = {**_THREE_OF_FOUR, "rules returned": _credit(value)}
+        with pytest.raises(EvalDefinitionError, match="outside 0 to 1 for rules ret"):
             _fold(results, rate=0.5)
 
     def test_another_evaluators_result_under_the_evaluators_name_is_refused(

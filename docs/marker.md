@@ -43,7 +43,7 @@ Their own results must still pass.
 An evaluator that judges a set of items, such as the rules a document should yield, can answer with
 one assertion per item. Each assertion then decides on its own, so one missed item fails the case.
 `evaluator_pass_rates` is a `dict[str, float]` mapping an evaluator's name to the share of its
-assertions that must pass in each case, from above 0 to 1:
+assertions that must pass in each case, from 0 to 1:
 
 ```python
 @pytest.mark.evaltrack(evaluator_pass_rates={"RulesFound": 0.9})
@@ -57,8 +57,14 @@ the share that passed and the bar is the rate. The assertions are kept in the sc
 `details["items"]`, and the dashboard shows them as a table under the score, failures first. They
 are not recorded as results of their own, so the gate still reads every result.
 
-A named evaluator must answer with assertions only. A case with a single assertion is a share of
-one, which passes exactly when the assertion does. Unlike a score bar, a rate applies to every case:
+A named evaluator answers with an assertion per item. An item that can pass in part is a number from
+0 to 1 instead, its credit: 0.5 counts as half a passed assertion, and the table shows the item as
+`partial` with its credit. A number outside 0 to 1 is a score of its own and is refused. Bar it with
+`score_bars`. A case with a single assertion is a share of one, which passes exactly when the
+assertion does.
+
+A rate of 0 gates nothing, as a score bar of 0 does. Use it to record the share and its items for an
+evaluator whose level is not decided yet. Unlike a score bar, a rate applies to every case:
 evaltrack refuses a case the evaluator gave no assertion, because that case would pass unjudged.
 
 **A named evaluator must answer every case with at least one assertion.** An evaluator that judges
