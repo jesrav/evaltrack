@@ -51,19 +51,19 @@ def raise_on_round_errors(eval_round: EvalRound) -> None:
 def _describe_attempt_failures(attempt: RoundAttempt) -> list[str]:
     """How one failed result is described.
 
-    A result that missed its bar reports its value and that bar. Every other
-    result reports the reason the evaluator gave, since a bare verdict names
-    no bar to adjust.
+    A result that missed its bar reports its value and that bar, then the
+    reason. Every other result reports the reason alone, since a bare verdict
+    names no bar to adjust.
     """
     details: list[str] = []
     for name, result in attempt.results.items():
         if result.verdict is not False:
             continue
+        what = name
         if result.bar is not None and result.is_score:
-            details.append(f"{name}={result.value:g} below bar {result.bar:g}")
-            continue
+            what = f"{name}={result.value:g} below bar {result.bar:g}"
         reason = _cut_to_one_line(result.reason or "")
-        details.append(f"{name} ({reason})" if reason else name)
+        details.append(f"{what} ({reason})" if reason else what)
     return details
 
 

@@ -35,56 +35,45 @@ def raise_on_unmatched_pass_rates(
     if not unmatched or crashed:
         return
     named = ", ".join(sorted(produced)) or "none"
-    # An evaluator that answers with no assertion leaves nothing in the round,
-    # so a misnamed key and an empty answer cannot be told apart here.
     raise EvalDefinitionError(
-        f"evaltrack: evaluator_pass_rates names {', '.join(unmatched)}, and no "
-        f"case has a result from it (evaluators with results: {named}). Either "
-        "the key is not an evaluator's own name, which is not the name of one "
-        "of its results, or the evaluator answered every case with no "
-        "assertions, as one that judges each returned item does when nothing "
-        "is returned."
+        f"evaltrack: evaluator_pass_rates names {', '.join(unmatched)}, which "
+        f"no case has a result from (evaluators: {named}). The key is the "
+        "evaluator's own name, not the name of one of its results. An "
+        "evaluator that returned no assertion in any case leaves no result "
+        "either."
     )
 
 
-def raise_on_pass_rates_over_one_result(
+def raise_on_cases_without_pass_rate_results(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
-    """Refuse a rate for an evaluator that answered every case with one bare
-    result, which is one named after the evaluator itself.
+    """Refuse a case that a named evaluator gave no result.
 
-    A rate over one assertion passes exactly when the assertion does, so it
-    gates nothing and only renames the result. A single result under an item's
-    name is kept: how many items a case holds can depend on what the task
-    returned, and that must not read as a mistake in the marker.
+    A share of no assertions is no number, so the rate has nothing to gate on
+    there, and the case would pass on the evaluator's silence.
     """
     __tracebackhide__ = True
-    # A crash can leave one result where the evaluator meant several. The
-    # crash is raised later, and a report about the rates first hides it.
-    if any(attempt.errored for attempt in eval_round.attempts):
-        return
-    answered: set[str] = set()
-    keyed_by_item: set[str] = set()
+    silent: dict[str, list[str]] = {}
     for attempt in eval_round.attempts:
-        names: dict[str, list[str]] = {}
-        for name, result in attempt.results.items():
-            names.setdefault(result.evaluator.name, []).append(name)
-        for evaluator, results in names.items():
-            answered.add(evaluator)
-            if results != [evaluator]:
-                keyed_by_item.add(evaluator)
-    bare = sorted(
-        name
-        for name in marker_pass_rates
-        if name in answered and name not in keyed_by_item
-    )
-    if bare:
+        # An evaluator that raised has no results either, and the crash is
+        # what the reader needs.
+        if attempt.errored:
+            continue
+        answered = {result.evaluator.name for result in attempt.results.values()}
+        for name in marker_pass_rates:
+            if name not in answered and attempt.case_id not in silent.get(name, []):
+                silent.setdefault(name, []).append(attempt.case_id)
+    if silent:
+        described = "; ".join(
+            f"{name} for {', '.join(map(repr, case_ids))}"
+            for name, case_ids in sorted(silent.items())
+        )
         raise EvalDefinitionError(
-            f"evaltrack: evaluator_pass_rates names {', '.join(bare)}, which "
-            "gave every case a single result under its own name. A rate over "
-            "one assertion passes exactly when that assertion does, so it gates "
-            "nothing. Return one assertion per item from the evaluator, as a "
-            "dict keyed by item, or take it out of evaluator_pass_rates."
+            "evaltrack: evaluator_pass_rates names an evaluator that gave a "
+            f"case no result: {described}. A rate has no share to gate on "
+            "there, so the case would pass unjudged. Return at least one "
+            "assertion from the evaluator in every case, or drop the case from "
+            "the dataset."
         )
 
 
@@ -101,28 +90,12 @@ def apply_pass_rates(
     __tracebackhide__ = True
     if not marker_pass_rates:
         return eval_round
-    # Across the round, not per attempt: a name must mean one thing in every
-    # case, also in a case the evaluator has no results for.
-    folded_names = {
-        result.evaluator.name
-        for attempt in eval_round.attempts
-        for result in attempt.results.values()
-        if result.evaluator.name in marker_pass_rates
-    }
-    attempts = [
-        _fold_attempt(a, marker_pass_rates, folded_names=folded_names)
-        for a in eval_round.attempts
-    ]
+    attempts = [_fold_attempt(a, marker_pass_rates) for a in eval_round.attempts]
     return eval_round.model_copy(update={"attempts": attempts})
 
 
-def _fold_attempt(
-    attempt: RoundAttempt, rates: dict[str, float], *, folded_names: set[str]
-) -> RoundAttempt:
+def _fold_attempt(attempt: RoundAttempt, rates: dict[str, float]) -> RoundAttempt:
     __tracebackhide__ = True
-    for name, result in attempt.results.items():
-        if name in folded_names and result.evaluator.name != name:
-            raise _name_taken_error(name, case_id=attempt.case_id)
     members: dict[str, dict[str, EvaluatorResult]] = {}
     for name, result in attempt.results.items():
         if result.evaluator.name in rates:
@@ -136,6 +109,8 @@ def _fold_attempt(
     for name, result in attempt.results.items():
         evaluator = result.evaluator.name
         if evaluator not in members:
+            if name in members:
+                raise _name_taken_error(name, case_id=attempt.case_id)
             results[name] = result
         elif evaluator not in folded:
             folded.add(evaluator)
@@ -168,13 +143,14 @@ def _fold(
             "A pass rate counts assertions. Return a bool per item, or bar the "
             "scores with score_bars."
         )
-    passed = sum(result.value is True for result in members.values())
+    failed = [name for name, result in members.items() if result.value is not True]
+    passed = len(members) - len(failed)
     infos = {id(r.evaluator): r.evaluator for r in members.values()}.values()
     first, *rest = infos
     return EvaluatorResult(
         value=passed / len(members),
         marker_bar=rate,
-        reason=f"{passed} of {len(members)} passed",
+        reason=f"{passed} of {len(members)} passed" + _describe_failed(failed),
         # Several instances of one evaluator, each built for its own item,
         # share a name and nothing else.
         evaluator=first
@@ -182,6 +158,14 @@ def _fold(
         else EvaluatorInfo(name=evaluator),
         details={"items": [_item(name, result) for name, result in members.items()]},
     )
+
+
+def _describe_failed(names: list[str], *, limit: int = 5) -> str:
+    """The failed items by name, cut short so the reason stays a sentence."""
+    if not names:
+        return ""
+    more = f" and {len(names) - limit} more" if len(names) > limit else ""
+    return f", failed: {', '.join(names[:limit])}{more}"
 
 
 def _item(name: str, result: EvaluatorResult) -> dict[str, Any]:

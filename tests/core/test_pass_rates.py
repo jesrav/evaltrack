@@ -6,7 +6,7 @@ from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttempt
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
-    raise_on_pass_rates_over_one_result,
+    raise_on_cases_without_pass_rate_results,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
@@ -63,6 +63,13 @@ class TestTheGate:
         assert attempt.results["cited"].value is False
         assert attempt.passed is False
 
+    @pytest.mark.parametrize("value", [True, False])
+    def test_a_single_assertion_decides_its_case(self, value: bool) -> None:
+        """An evaluator that judges what the task returned may get one item."""
+        attempt = _fold({"height": _assertion(value)}, rate=0.5)
+        assert attempt.results["RulesFound"].value == float(value)
+        assert attempt.passed is value
+
     def test_each_case_is_judged_on_its_own_assertions(self) -> None:
         eval_round = apply_pass_rates(
             _round(_THREE_OF_FOUR, {"height": _assertion(False)}), {"RulesFound": 0.75}
@@ -76,7 +83,7 @@ class TestTheRecordedScore:
         assert list(attempt.results) == ["RulesFound"]
         score = attempt.results["RulesFound"]
         assert (score.value, score.bar, score.marker_bar) == (0.75, 0.5, 0.5)
-        assert score.reason == "3 of 4 passed"
+        assert score.reason == "3 of 4 passed, failed: roof"
         assert score.evaluator == _RULES_FOUND
 
     def test_each_assertion_is_kept_as_an_item_of_the_score(self) -> None:
@@ -88,6 +95,15 @@ class TestTheRecordedScore:
             "reason": "no roof rule returned",
         }
         assert items[0] == {"status": "passed", "ok": True, "name": "height"}
+
+    def test_the_reason_names_the_first_failed_items_and_counts_the_rest(
+        self,
+    ) -> None:
+        results = {f"rule {i}": _assertion(False) for i in range(7)}
+        reason = _fold(results, rate=0.5).results["RulesFound"].reason
+        assert reason == (
+            "0 of 7 passed, failed: rule 0, rule 1, rule 2, rule 3, rule 4 and 2 more"
+        )
 
     def test_what_an_assertion_carried_in_its_details_is_kept_on_its_item(
         self,
@@ -157,9 +173,7 @@ class TestRefusals:
     def test_a_rate_for_an_evaluator_no_case_has_a_result_from_is_refused(
         self,
     ) -> None:
-        with pytest.raises(
-            EvalDefinitionError, match="evaluators with results: RulesFound"
-        ):
+        with pytest.raises(EvalDefinitionError, match="evaluators: RulesFound"):
             raise_on_unmatched_pass_rates(_round(_THREE_OF_FOUR), {"RuleFound": 0.9})
 
     def test_a_rate_one_case_has_results_for_is_accepted(self) -> None:
@@ -178,53 +192,26 @@ class TestRefusals:
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
 
-    def test_a_rate_for_an_evaluator_no_case_has_a_result_from_names_both_causes(
-        self,
-    ) -> None:
-        """An evaluator that judged no items leaves no result, so the report
-        cannot say the key is wrong."""
-        with pytest.raises(EvalDefinitionError, match="with no assertions"):
-            raise_on_unmatched_pass_rates(_round(_THREE_OF_FOUR), {"NoneInvented": 0.9})
+    def test_a_case_the_named_evaluator_gave_no_result_is_refused(self) -> None:
+        """Left alone, the case passes on its other results, unjudged by the
+        evaluator the rate names."""
+        other = {"cited": _assertion(True, evaluator=EvaluatorInfo(name="Other"))}
+        with pytest.raises(EvalDefinitionError, match="RulesFound for 'c1'"):
+            raise_on_cases_without_pass_rate_results(
+                _round(_THREE_OF_FOUR, other), {"RulesFound": 0.9}
+            )
 
-    def test_a_rate_for_an_evaluator_with_one_bare_result_in_every_case_is_refused(
-        self,
-    ) -> None:
-        """Such a rate passes exactly when the assertion does, so it gates
-        nothing and is a mistake about what the evaluator returns."""
-        bare = {"RulesFound": _assertion(True)}
-        with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
-            raise_on_pass_rates_over_one_result(_round(bare, bare), {"RulesFound": 0.9})
-
-    def test_one_item_in_every_case_is_accepted(self) -> None:
-        """How many items a case holds can depend on what the task returned."""
-        one = {"returned height": _assertion(False)}
-        raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
-
-    def test_one_bare_result_in_some_cases_is_accepted(self) -> None:
-        raise_on_pass_rates_over_one_result(
-            _round(_THREE_OF_FOUR, {"RulesFound": _assertion(True)}),
-            {"RulesFound": 0.9},
+    def test_a_round_in_which_every_case_has_a_result_is_accepted(self) -> None:
+        raise_on_cases_without_pass_rate_results(
+            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
         )
 
-    def test_a_crashed_round_is_not_reported_as_a_rate_over_one_result(self) -> None:
-        """An evaluator that raised can leave one result where it meant several."""
-        crashed = EvalRound(
+    def test_a_crashed_case_is_not_reported_as_given_no_result(self) -> None:
+        crashed = RoundAttempt(
+            case_id="crashed", errors=[AttemptErrorRecord(message="boom")]
+        )
+        eval_round = EvalRound(
             runner=FAKE_RUNNER,
-            attempts=[
-                RoundAttempt(
-                    case_id="c",
-                    results={"RulesFound": _assertion(True)},
-                    errors=[AttemptErrorRecord(message="boom", evaluator="RulesFound")],
-                )
-            ],
+            attempts=[RoundAttempt(case_id="c", results=_THREE_OF_FOUR), crashed],
         )
-        raise_on_pass_rates_over_one_result(crashed, {"RulesFound": 0.9})
-
-    def test_the_evaluators_name_is_refused_in_a_case_it_has_no_results_for(
-        self,
-    ) -> None:
-        """Otherwise one name is a share in one case and another evaluator's
-        assertion in the next."""
-        other = {"RulesFound": _assertion(True, evaluator=EvaluatorInfo(name="Other"))}
-        with pytest.raises(EvalDefinitionError, match="case 'c1' has a result named"):
-            apply_pass_rates(_round(_THREE_OF_FOUR, other), {"RulesFound": 0.5})
+        raise_on_cases_without_pass_rate_results(eval_round, {"RulesFound": 0.9})
