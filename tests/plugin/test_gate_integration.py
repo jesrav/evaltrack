@@ -59,7 +59,7 @@ def _make_pass_rate_source(rate: float) -> str:
     """An evaluator that judges four items and finds three, under `rate`."""
     return make_eval_source(
         name="test_rules",
-        marker=f'@pytest.mark.evaltrack(pass_rates={{"_Evaluator": {rate}}})',
+        marker=f'@pytest.mark.evaltrack(evaluator_pass_rates={{"_Evaluator": {rate}}})',
         evaluator="""\
 return {
     "height": True,
@@ -77,7 +77,9 @@ def test_a_case_that_reaches_its_pass_rate_passes_with_an_item_failing(
     result, run = run_eval_session(pytester, tmp_path, _make_pass_rate_source(0.75))
     result.assert_outcomes(passed=1)
 
-    assert run.test("test_rules")["marker"]["pass_rates"] == {"_Evaluator": 0.75}
+    assert run.test("test_rules")["marker"]["evaluator_pass_rates"] == {
+        "_Evaluator": 0.75
+    }
     [attempt] = run.case("test_rules")["attempts"]
     assert list(attempt["results"]) == ["_Evaluator"], (
         "the four assertions are recorded as the one score that gated"
@@ -95,6 +97,19 @@ def test_a_case_below_its_pass_rate_fails_and_says_by_how_much(
     result, _ = run_eval_session(pytester, tmp_path, _make_pass_rate_source(0.9))
     result.assert_outcomes(failed=1)
     assert "c: _Evaluator=0.75 below bar 0.9" in result.stdout.str()
+
+
+def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    source = make_eval_source(
+        name="test_rules",
+        marker='@pytest.mark.evaltrack(evaluator_pass_rates={"_Evaluator": 0.9})',
+        evaluator="return True",
+    )
+    result, _ = run_eval_session(pytester, tmp_path, source)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*_Evaluator, which gave every case a single result*"])
 
 
 # --- evaluator labels: recorded, never gated ---

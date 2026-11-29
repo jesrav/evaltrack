@@ -63,7 +63,7 @@ class EvaluatorResult(BaseModel):
         runner_bar: The bar the runner set, whether or not the marker's
             replaced it. None when the runner set none.
         marker_bar: The bar the marker declared for this result, in
-            `score_bars` or as a rate in `pass_rates`. None when it declared
+            `score_bars` or as a rate in `evaluator_pass_rates`. None when it declared
             none.
         reason: Human-readable explanation, or None.
         evaluator: Which evaluator produced the value, and how it was configured.

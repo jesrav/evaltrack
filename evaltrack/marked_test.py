@@ -24,6 +24,7 @@ from evaltrack.core.gate import (
 )
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
+    raise_on_pass_rates_over_one_result,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.recorder import EvalRecorder
@@ -182,8 +183,11 @@ class MarkedTest:
         # The only place that applies the marker's bars and pass rates.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
         eval_round = apply_score_bars(eval_round, self.settings.score_bars)
-        raise_on_unmatched_pass_rates(eval_round, self.settings.pass_rates)
-        return apply_pass_rates(eval_round, self.settings.pass_rates)
+        raise_on_unmatched_pass_rates(eval_round, self.settings.evaluator_pass_rates)
+        raise_on_pass_rates_over_one_result(
+            eval_round, self.settings.evaluator_pass_rates
+        )
+        return apply_pass_rates(eval_round, self.settings.evaluator_pass_rates)
 
     def _add(
         self,

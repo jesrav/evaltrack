@@ -285,18 +285,18 @@ _BAD_MARKER_KWARGS = [
     ),
     # A rate of 0 passes a case in which every item failed.
     pytest.param(
-        dict(pass_rates={"RulesFound": 0}),
-        ["pass_rates.RulesFound: ", "greater than 0"],
+        dict(evaluator_pass_rates={"RulesFound": 0}),
+        ["evaluator_pass_rates.RulesFound: ", "greater than 0"],
         id="pass-rate-at-zero",
     ),
     pytest.param(
-        dict(pass_rates={"RulesFound": 1.5}),
-        ["pass_rates.RulesFound: ", "less than or equal to 1"],
+        dict(evaluator_pass_rates={"RulesFound": 1.5}),
+        ["evaluator_pass_rates.RulesFound: ", "less than or equal to 1"],
         id="pass-rate-above-one",
     ),
     pytest.param(
-        dict(pass_rates={"RulesFound": True}),
-        ["pass_rates.RulesFound: ", "valid number"],
+        dict(evaluator_pass_rates={"RulesFound": True}),
+        ["evaluator_pass_rates.RulesFound: ", "valid number"],
         id="bool-pass-rate",
     ),
     # Every problem in one marker is reported, not only the first.

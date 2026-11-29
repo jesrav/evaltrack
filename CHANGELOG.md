@@ -11,10 +11,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
-- The marker's `pass_rates`, for an evaluator that answers with one assertion per item. It gates
-  each case on the share of the evaluator's assertions that passed, and records that share as one
-  score with the assertions as its items. See
-  [The marker › Pass rates](https://evaltrack.jesravnbol.dk/latest/marker/#pass-rates).
+- The marker's `evaluator_pass_rates`, for an evaluator that answers with one assertion per item. It
+  gates each case on the share of the evaluator's assertions that passed, and records that share as
+  one score with the assertions as its items. See
+  [The marker › Evaluator pass rates](https://evaltrack.jesravnbol.dk/latest/marker/#evaluator-pass-rates).
 - The dashboard and the report show `details["items"]` on a result as a table under the reason, one
   row per item the evaluator judged, failures first, with a count per status that filters the table.
   See

@@ -3,14 +3,14 @@
 The task extracts rules from a planning document, and a case expects a list of
 them. Each evaluator here answers with one assertion per rule. On their own,
 every assertion decides, so one missed rule fails the case. The marker's
-`pass_rates` names an evaluator and the share of its assertions that must
+`evaluator_pass_rates` names an evaluator and the share of its assertions that must
 pass in each case.
 
 evaltrack records each evaluator as one score, the share that passed, with
 the rate as its bar. The dashboard shows the rules under it as a table,
 failures first.
 
-    uv run --with pytest-asyncio pytest examples/test_10_pass_rates.py
+    uv run --with pytest-asyncio pytest examples/test_10_evaluator_pass_rates.py
     uv run evaltrack ui
 """
 
@@ -98,7 +98,7 @@ DOCUMENT = """\
 
 # The key is the evaluator's name, not a result's. The rates sit below 1 so
 # that the example passes with two rules wrong, which the table then shows.
-@pytest.mark.evaltrack(pass_rates={"RulesFound": 0.5, "NoInventedRules": 0.5})
+@pytest.mark.evaltrack(evaluator_pass_rates={"RulesFound": 0.5, "NoInventedRules": 0.5})
 @pytest.mark.asyncio
 async def test_rule_extraction() -> None:
     """Every rule the document sets is extracted, and none is made up."""

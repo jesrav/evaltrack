@@ -5,10 +5,11 @@ run. A marked test records one eval, and that eval is the gate.
 
 ## Using the marker
 
-The marker accepts six optional keyword arguments: `score_bars`, `pass_rates`, `repeats`,
+The marker accepts six optional keyword arguments: `score_bars`, `evaluator_pass_rates`, `repeats`,
 `flake_reruns`, `reliability_target` and `eval_version`. [Score bars](#score-bars) and
-[pass rates](#pass-rates) are below, and [Flakiness & reliability](./flakiness.md) covers the other
-four. The [configuration reference] lists every default.
+[evaluator pass rates](#evaluator-pass-rates) are below, and
+[Flakiness & reliability](./flakiness.md) covers the other four. The [configuration reference] lists
+every default.
 
 Call `evaltrack.run()` from the test function itself, or `run_async()` when the runner's entry point
 is a coroutine.
@@ -37,15 +38,15 @@ is a runnable one.
 **A bar applies only to the cases that produced the score.** That bar does not gate the other cases.
 Their own results must still pass.
 
-### Pass rates
+### Evaluator pass rates
 
 An evaluator that judges a set of items, such as the rules a document should yield, can answer with
 one assertion per item. Each assertion then decides on its own, so one missed item fails the case.
-`pass_rates` is a `dict[str, float]` mapping an evaluator's name to the share of its assertions that
-must pass in each case, from above 0 to 1:
+`evaluator_pass_rates` is a `dict[str, float]` mapping an evaluator's name to the share of its
+assertions that must pass in each case, from above 0 to 1:
 
 ```python
-@pytest.mark.evaltrack(pass_rates={"RulesFound": 0.9})
+@pytest.mark.evaltrack(evaluator_pass_rates={"RulesFound": 0.9})
 ```
 
 The key is the name of the evaluator, not of a result. In pydantic-evals that is the evaluator's
@@ -56,10 +57,15 @@ the share that passed and the bar is the rate. The assertions are kept in the sc
 `details["items"]`, and the dashboard shows them as a table under the score, failures first. They
 are not recorded as results of their own, so the gate still reads every result.
 
-A named evaluator must answer with assertions only. Like a score bar, a rate applies only to the
-cases the evaluator has results for.
-[`examples/test_10_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_pass_rates.py)
+A named evaluator must answer with assertions only, and with more than one in at least one case. A
+rate over a single assertion gates nothing, so evaltrack refuses it. Like a score bar, a rate
+applies only to the cases the evaluator has results for.
+
+[`examples/test_10_evaluator_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_evaluator_pass_rates.py)
 is a runnable one.
+
+A DeepEval metric aggregates its own items and reports one score with a threshold, so it has nothing
+for a rate to count. Bar it with `score_bars` or its own threshold.
 
 ## Exceptions
 
@@ -85,8 +91,8 @@ strict xpass as a genuine failure.
 
 `pytestmark` applies the marker to every test in a file, and a test can still add its own. Each
 kwarg takes its value from the closest marker that sets it, and `score_bars` is **replaced whole**
-rather than merged key by key, as is `pass_rates`. That is what lets a test drop a bar its file
-declared, which it has to do when its dataset produces other scores.
+rather than merged key by key, as is `evaluator_pass_rates`. That is what lets a test drop a bar its
+file declared, which it has to do when its dataset produces other scores.
 
 ## Without the marker
 

@@ -6,6 +6,7 @@ from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttempt
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
+    raise_on_pass_rates_over_one_result,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
@@ -174,3 +175,18 @@ class TestRefusals:
             ],
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
+
+    def test_a_rate_for_an_evaluator_with_one_result_in_every_case_is_refused(
+        self,
+    ) -> None:
+        """Such a rate passes exactly when the assertion does, so it gates
+        nothing and is a mistake about what the evaluator returns."""
+        one = {"found": _assertion(True)}
+        with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
+            raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
+
+    def test_one_result_in_some_cases_is_accepted(self) -> None:
+        """A case that expects a single item is still a set."""
+        raise_on_pass_rates_over_one_result(
+            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
+        )

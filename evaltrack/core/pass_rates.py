@@ -1,7 +1,7 @@
 """What the marker's pass rates do to a round.
 
 An evaluator that judges a set of items answers with one assertion per item.
-Gated one by one, a single item fails the case. `pass_rates` names such an
+Gated one by one, a single item fails the case. `evaluator_pass_rates` names such an
 evaluator and the share of its assertions that must pass.
 
 `apply_pass_rates` folds those assertions into one score per attempt, named
@@ -10,6 +10,7 @@ score's `details["items"]`. So the gate still decides on every result, and a
 run stores nothing it did not store before.
 """
 
+from collections import Counter
 from typing import Any
 
 from evaltrack.core.errors import EvalDefinitionError
@@ -20,7 +21,7 @@ from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
 def raise_on_unmatched_pass_rates(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
-    """Every `pass_rates` entry must name an evaluator some case has a result
+    """Every `evaluator_pass_rates` entry must name an evaluator some case has a result
     from."""
     __tracebackhide__ = True
     produced = {
@@ -40,6 +41,32 @@ def raise_on_unmatched_pass_rates(
         f"result from (evaluators: {named}). The key is the evaluator's own "
         "name, not the name of one of its results."
     )
+
+
+def raise_on_pass_rates_over_one_result(
+    eval_round: EvalRound, marker_pass_rates: dict[str, float]
+) -> None:
+    """Refuse a rate for an evaluator that gave every case a single result.
+
+    A rate over one assertion passes exactly when the assertion does, so it
+    gates nothing and only renames the result. One result in some cases is
+    kept, since a set can hold a single item.
+    """
+    __tracebackhide__ = True
+    most: dict[str, int] = {}
+    for attempt in eval_round.attempts:
+        counts = Counter(r.evaluator.name for r in attempt.results.values())
+        for name, count in counts.items():
+            most[name] = max(most.get(name, 0), count)
+    single = sorted(name for name in marker_pass_rates if most.get(name) == 1)
+    if single:
+        raise EvalDefinitionError(
+            f"evaltrack: evaluator_pass_rates names {', '.join(single)}, which "
+            "gave every case a single result. A rate over one assertion passes "
+            "exactly when that assertion does, so it gates nothing. Return one "
+            "assertion per item from the evaluator, as a dict keyed by item, or "
+            "take it out of evaluator_pass_rates."
+        )
 
 
 def apply_pass_rates(
@@ -91,7 +118,7 @@ def _fold_attempt(attempt: RoundAttempt, rates: dict[str, float]) -> RoundAttemp
 def _name_taken_error(name: str, *, case_id: str) -> EvalDefinitionError:
     return EvalDefinitionError(
         f"evaltrack: case {case_id!r} has a result named {name!r} from "
-        f"another evaluator, and pass_rates records the evaluator {name!r} "
+        f"another evaluator, and evaluator_pass_rates records the evaluator {name!r} "
         "under that name. Rename the result."
     )
 
@@ -103,7 +130,7 @@ def _fold(
     scores = sorted(name for name, result in members.items() if result.is_score)
     if scores:
         raise EvalDefinitionError(
-            f"evaltrack: pass_rates names the evaluator {evaluator!r}, which "
+            f"evaltrack: evaluator_pass_rates names the evaluator {evaluator!r}, which "
             f"answered case {case_id!r} with the score(s) {', '.join(scores)}. "
             "A pass rate counts assertions. Return a bool per item, or bar the "
             "scores with score_bars."

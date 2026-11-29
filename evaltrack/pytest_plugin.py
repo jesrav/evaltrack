@@ -113,7 +113,7 @@ def _validate_output_path(output_file: str) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
-        "evaltrack(score_bars=, pass_rates=, repeats=, flake_reruns=, "
+        "evaltrack(score_bars=, evaluator_pass_rates=, repeats=, flake_reruns=, "
         "reliability_target=, "
         "eval_version=): record the eval this test runs and fail the test when "
         "a case fails or a task or evaluator raises. Each kwarg, with its "
@@ -183,7 +183,7 @@ class MarkerKwargs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     score_bars: dict[str, _ScoreBarValue] = Field(default_factory=dict)
-    pass_rates: dict[str, _PassRateValue] = Field(default_factory=dict)
+    evaluator_pass_rates: dict[str, _PassRateValue] = Field(default_factory=dict)
     repeats: StrictInt = Field(default=1, ge=1)
     flake_reruns: StrictInt = Field(default=0, ge=0)
     reliability_target: FiniteFloat | None = Field(default=None, gt=0, le=1)
@@ -333,7 +333,7 @@ def _evaltrack_context(  # pyright: ignore[reportUnusedFunction]
         recorder=recorder,
         settings=MarkerSettings(
             score_bars=kwargs.score_bars,
-            pass_rates=kwargs.pass_rates,
+            evaluator_pass_rates=kwargs.evaluator_pass_rates,
             repeats=kwargs.repeats,
             flake_reruns=kwargs.flake_reruns,
             reliability_target=kwargs.reliability_target,

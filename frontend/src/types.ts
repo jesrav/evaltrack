@@ -236,7 +236,7 @@ export interface MarkerSettings {
   score_bars: Record<string, number>;
   /** The share of an evaluator's assertions that must pass in each case, keyed
    *  by evaluator name. Absent on a run recorded before the marker took it. */
-  pass_rates?: Record<string, number>;
+  evaluator_pass_rates?: Record<string, number>;
   // Attempts required per case, all of which must pass. 1 when the eval ran
   // each case once per round.
   repeats: number;
