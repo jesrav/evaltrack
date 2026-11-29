@@ -22,6 +22,10 @@ from evaltrack.core.gate import (
     raise_on_unknown_result_fields,
     raise_unless_every_result_gates,
 )
+from evaltrack.core.pass_rates import (
+    apply_pass_rates,
+    raise_on_unmatched_pass_rates,
+)
 from evaltrack.core.recorder import EvalRecorder
 from evaltrack.core.repetition import (
     check_round_shape,
@@ -167,16 +171,19 @@ class MarkedTest:
 
     def _translate(self, result: Any) -> EvalRound:
         """Build an `EvalRound` from a runner's result, and apply the marker's
-        bars. An `EvalRound` passes through."""
+        bars and pass rates. An `EvalRound` passes through."""
+        __tracebackhide__ = True
         eval_round = (
             result
             if isinstance(result, EvalRound)
             else find_translator(result).translate(result)
         )
         raise_on_unknown_result_fields(eval_round)
-        # The only place that applies the marker's bars.
+        # The only place that applies the marker's bars and pass rates.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
-        return apply_score_bars(eval_round, self.settings.score_bars)
+        eval_round = apply_score_bars(eval_round, self.settings.score_bars)
+        raise_on_unmatched_pass_rates(eval_round, self.settings.pass_rates)
+        return apply_pass_rates(eval_round, self.settings.pass_rates)
 
     def _add(
         self,

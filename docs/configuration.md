@@ -11,13 +11,14 @@ and environment variables.
 def test_my_eval() -> None: ...
 ```
 
-| kwarg                | default | meaning                                                                              |
-| -------------------- | ------- | ------------------------------------------------------------------------------------ |
-| `score_bars`         | `{}`    | per-case score bars, keyed by score name (see [the marker](./marker.md#score-bars))  |
-| `repeats`            | `1`     | every case needs N attempts and all must pass, refused together with `flake_reruns`  |
-| `flake_reruns`       | `0`     | rerun the eval while a case is failing, up to N extra rounds, stopping once all pass |
-| `reliability_target` | `None`  | cross-run pass-rate target in `(0, 1]`, shown in the dashboard (never fails a test)  |
-| `eval_version`       | `None`  | version label for the agent or prompt under test, segments the reliability history   |
+| kwarg                | default | meaning                                                                                                                        |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `score_bars`         | `{}`    | per-case score bars, keyed by score name (see [the marker](./marker.md#score-bars))                                            |
+| `pass_rates`         | `{}`    | per-case share of an evaluator's assertions that must pass, keyed by evaluator name (see [the marker](./marker.md#pass-rates)) |
+| `repeats`            | `1`     | every case needs N attempts and all must pass, refused together with `flake_reruns`                                            |
+| `flake_reruns`       | `0`     | rerun the eval while a case is failing, up to N extra rounds, stopping once all pass                                           |
+| `reliability_target` | `None`  | cross-run pass-rate target in `(0, 1]`, shown in the dashboard (never fails a test)                                            |
+| `eval_version`       | `None`  | version label for the agent or prompt under test, segments the reliability history                                             |
 
 All kwargs are keyword-only and checked at collection time. evaltrack checks every marker that
 applies to a test, including markers inherited from its module or class.

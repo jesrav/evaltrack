@@ -52,6 +52,51 @@ def test_failure_output_carries_reasons_not_plugin_frames(
     )
 
 
+# --- pass rates: one evaluator's assertions gate as a share ---
+
+
+def _make_pass_rate_source(rate: float) -> str:
+    """An evaluator that judges four items and finds three, under `rate`."""
+    return make_eval_source(
+        name="test_rules",
+        marker=f'@pytest.mark.evaltrack(pass_rates={{"_Evaluator": {rate}}})',
+        evaluator="""\
+return {
+    "height": True,
+    "floors": True,
+    "roof": EvaluationReason(value=False, reason="no roof rule returned"),
+    "parking": True,
+}
+""",
+    )
+
+
+def test_a_case_that_reaches_its_pass_rate_passes_with_an_item_failing(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    result, run = run_eval_session(pytester, tmp_path, _make_pass_rate_source(0.75))
+    result.assert_outcomes(passed=1)
+
+    assert run.test("test_rules")["marker"]["pass_rates"] == {"_Evaluator": 0.75}
+    [attempt] = run.case("test_rules")["attempts"]
+    assert list(attempt["results"]) == ["_Evaluator"], (
+        "the four assertions are recorded as the one score that gated"
+    )
+    score = attempt["results"]["_Evaluator"]
+    assert (score["value"], score["bar"]) == (0.75, 0.75)
+    assert [item["name"] for item in score["details"]["items"] if not item["ok"]] == [
+        "roof"
+    ]
+
+
+def test_a_case_below_its_pass_rate_fails_and_says_by_how_much(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    result, _ = run_eval_session(pytester, tmp_path, _make_pass_rate_source(0.9))
+    result.assert_outcomes(failed=1)
+    assert "c: _Evaluator=0.75 below bar 0.9" in result.stdout.str()
+
+
 # --- evaluator labels: recorded, never gated ---
 
 

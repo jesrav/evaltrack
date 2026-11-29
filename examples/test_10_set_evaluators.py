@@ -130,7 +130,7 @@ class NoInventedRules(Evaluator[str, list[Rule], list[Rule]]):
         self, ctx: EvaluatorContext[str, list[Rule], list[Rule]]
     ) -> EvaluationReason:
         expected = set(map(str, ctx.metadata or []))
-        items = [
+        items: list[dict[str, Any]] = [
             {"status": "expected", "ok": True, "got": str(rule)}
             if str(rule) in expected
             else {"status": "invented", "ok": False, "got": str(rule)}

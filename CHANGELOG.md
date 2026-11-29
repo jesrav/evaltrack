@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   the evaluator judged, failures first, with a count per status that filters the table. See
   [Eval runners › An evaluator that judges a set of items](https://evaltrack.jesravnbol.dk/latest/eval-runners/#an-evaluator-that-judges-a-set-of-items).
 
+- The marker's `pass_rates`, for an evaluator that answers with one assertion per item. It gates
+  each case on the share of the evaluator's assertions that passed, and records that share as one
+  score with the assertions as its items. See
+  [The marker › Pass rates](https://evaltrack.jesravnbol.dk/latest/marker/#pass-rates).
+
 ### Changed
 
 - For pydantic-evals, an attribute named `evaltrack.details` is no longer stored in the attempt's

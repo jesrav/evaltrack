@@ -283,6 +283,22 @@ _BAD_MARKER_KWARGS = [
         ["score_bars: ", "dictionary"],
         id="non-dict-score-bars",
     ),
+    # A rate of 0 passes a case in which every item failed.
+    pytest.param(
+        dict(pass_rates={"RulesFound": 0}),
+        ["pass_rates.RulesFound: ", "greater than 0"],
+        id="pass-rate-at-zero",
+    ),
+    pytest.param(
+        dict(pass_rates={"RulesFound": 1.5}),
+        ["pass_rates.RulesFound: ", "less than or equal to 1"],
+        id="pass-rate-above-one",
+    ),
+    pytest.param(
+        dict(pass_rates={"RulesFound": True}),
+        ["pass_rates.RulesFound: ", "valid number"],
+        id="bool-pass-rate",
+    ),
     # Every problem in one marker is reported, not only the first.
     pytest.param(
         dict(flake_reruns=-1, eval_version=3),
