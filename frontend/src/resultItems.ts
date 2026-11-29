@@ -83,8 +83,11 @@ function countStatuses(items: ResultItem[]): StatusCount[] {
   const counts = new Map<string, StatusCount>();
   for (const item of items) {
     const seen = counts.get(item.status);
-    if (seen) seen.count += 1;
-    else {
+    if (seen) {
+      seen.count += 1;
+      // One colour cannot stand for a status whose items fared differently.
+      if (seen.tone !== item.tone) seen.tone = "neutral";
+    } else {
       counts.set(item.status, {
         status: item.status,
         tone: item.tone,

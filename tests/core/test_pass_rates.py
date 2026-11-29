@@ -157,7 +157,9 @@ class TestRefusals:
     def test_a_rate_for_an_evaluator_no_case_has_a_result_from_is_refused(
         self,
     ) -> None:
-        with pytest.raises(EvalDefinitionError, match="evaluators: RulesFound"):
+        with pytest.raises(
+            EvalDefinitionError, match="evaluators with results: RulesFound"
+        ):
             raise_on_unmatched_pass_rates(_round(_THREE_OF_FOUR), {"RuleFound": 0.9})
 
     def test_a_rate_one_case_has_results_for_is_accepted(self) -> None:
@@ -176,17 +178,53 @@ class TestRefusals:
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
 
-    def test_a_rate_for_an_evaluator_with_one_result_in_every_case_is_refused(
+    def test_a_rate_for_an_evaluator_no_case_has_a_result_from_names_both_causes(
+        self,
+    ) -> None:
+        """An evaluator that judged no items leaves no result, so the report
+        cannot say the key is wrong."""
+        with pytest.raises(EvalDefinitionError, match="with no assertions"):
+            raise_on_unmatched_pass_rates(_round(_THREE_OF_FOUR), {"NoneInvented": 0.9})
+
+    def test_a_rate_for_an_evaluator_with_one_bare_result_in_every_case_is_refused(
         self,
     ) -> None:
         """Such a rate passes exactly when the assertion does, so it gates
         nothing and is a mistake about what the evaluator returns."""
-        one = {"found": _assertion(True)}
+        bare = {"RulesFound": _assertion(True)}
         with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
-            raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
+            raise_on_pass_rates_over_one_result(_round(bare, bare), {"RulesFound": 0.9})
 
-    def test_one_result_in_some_cases_is_accepted(self) -> None:
-        """A case that expects a single item is still a set."""
+    def test_one_item_in_every_case_is_accepted(self) -> None:
+        """How many items a case holds can depend on what the task returned."""
+        one = {"returned height": _assertion(False)}
+        raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
+
+    def test_one_bare_result_in_some_cases_is_accepted(self) -> None:
         raise_on_pass_rates_over_one_result(
-            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
+            _round(_THREE_OF_FOUR, {"RulesFound": _assertion(True)}),
+            {"RulesFound": 0.9},
         )
+
+    def test_a_crashed_round_is_not_reported_as_a_rate_over_one_result(self) -> None:
+        """An evaluator that raised can leave one result where it meant several."""
+        crashed = EvalRound(
+            runner=FAKE_RUNNER,
+            attempts=[
+                RoundAttempt(
+                    case_id="c",
+                    results={"RulesFound": _assertion(True)},
+                    errors=[AttemptErrorRecord(message="boom", evaluator="RulesFound")],
+                )
+            ],
+        )
+        raise_on_pass_rates_over_one_result(crashed, {"RulesFound": 0.9})
+
+    def test_the_evaluators_name_is_refused_in_a_case_it_has_no_results_for(
+        self,
+    ) -> None:
+        """Otherwise one name is a share in one case and another evaluator's
+        assertion in the next."""
+        other = {"RulesFound": _assertion(True, evaluator=EvaluatorInfo(name="Other"))}
+        with pytest.raises(EvalDefinitionError, match="case 'c1' has a result named"):
+            apply_pass_rates(_round(_THREE_OF_FOUR, other), {"RulesFound": 0.5})

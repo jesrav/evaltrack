@@ -109,7 +109,9 @@ def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
     )
     result, _ = run_eval_session(pytester, tmp_path, source)
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*_Evaluator, which gave every case a single result*"])
+    result.stdout.fnmatch_lines(
+        ["*_Evaluator, which gave every case a single result under its own name*"]
+    )
 
 
 # --- evaluator labels: recorded, never gated ---

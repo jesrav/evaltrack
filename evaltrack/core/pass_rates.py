@@ -10,7 +10,6 @@ score's `details["items"]`. So the gate still decides on every result, and a
 run stores nothing it did not store before.
 """
 
-from collections import Counter
 from typing import Any
 
 from evaltrack.core.errors import EvalDefinitionError
@@ -36,36 +35,56 @@ def raise_on_unmatched_pass_rates(
     if not unmatched or crashed:
         return
     named = ", ".join(sorted(produced)) or "none"
+    # An evaluator that answers with no assertion leaves nothing in the round,
+    # so a misnamed key and an empty answer cannot be told apart here.
     raise EvalDefinitionError(
-        f"pass rate(s) {', '.join(unmatched)} name an evaluator no case has a "
-        f"result from (evaluators: {named}). The key is the evaluator's own "
-        "name, not the name of one of its results."
+        f"evaltrack: evaluator_pass_rates names {', '.join(unmatched)}, and no "
+        f"case has a result from it (evaluators with results: {named}). Either "
+        "the key is not an evaluator's own name, which is not the name of one "
+        "of its results, or the evaluator answered every case with no "
+        "assertions, as one that judges each returned item does when nothing "
+        "is returned."
     )
 
 
 def raise_on_pass_rates_over_one_result(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
-    """Refuse a rate for an evaluator that gave every case a single result.
+    """Refuse a rate for an evaluator that answered every case with one bare
+    result, which is one named after the evaluator itself.
 
     A rate over one assertion passes exactly when the assertion does, so it
-    gates nothing and only renames the result. One result in some cases is
-    kept, since a set can hold a single item.
+    gates nothing and only renames the result. A single result under an item's
+    name is kept: how many items a case holds can depend on what the task
+    returned, and that must not read as a mistake in the marker.
     """
     __tracebackhide__ = True
-    most: dict[str, int] = {}
+    # A crash can leave one result where the evaluator meant several. The
+    # crash is raised later, and a report about the rates first hides it.
+    if any(attempt.errored for attempt in eval_round.attempts):
+        return
+    answered: set[str] = set()
+    keyed_by_item: set[str] = set()
     for attempt in eval_round.attempts:
-        counts = Counter(r.evaluator.name for r in attempt.results.values())
-        for name, count in counts.items():
-            most[name] = max(most.get(name, 0), count)
-    single = sorted(name for name in marker_pass_rates if most.get(name) == 1)
-    if single:
+        names: dict[str, list[str]] = {}
+        for name, result in attempt.results.items():
+            names.setdefault(result.evaluator.name, []).append(name)
+        for evaluator, results in names.items():
+            answered.add(evaluator)
+            if results != [evaluator]:
+                keyed_by_item.add(evaluator)
+    bare = sorted(
+        name
+        for name in marker_pass_rates
+        if name in answered and name not in keyed_by_item
+    )
+    if bare:
         raise EvalDefinitionError(
-            f"evaltrack: evaluator_pass_rates names {', '.join(single)}, which "
-            "gave every case a single result. A rate over one assertion passes "
-            "exactly when that assertion does, so it gates nothing. Return one "
-            "assertion per item from the evaluator, as a dict keyed by item, or "
-            "take it out of evaluator_pass_rates."
+            f"evaltrack: evaluator_pass_rates names {', '.join(bare)}, which "
+            "gave every case a single result under its own name. A rate over "
+            "one assertion passes exactly when that assertion does, so it gates "
+            "nothing. Return one assertion per item from the evaluator, as a "
+            "dict keyed by item, or take it out of evaluator_pass_rates."
         )
 
 
@@ -82,12 +101,28 @@ def apply_pass_rates(
     __tracebackhide__ = True
     if not marker_pass_rates:
         return eval_round
-    attempts = [_fold_attempt(a, marker_pass_rates) for a in eval_round.attempts]
+    # Across the round, not per attempt: a name must mean one thing in every
+    # case, also in a case the evaluator has no results for.
+    folded_names = {
+        result.evaluator.name
+        for attempt in eval_round.attempts
+        for result in attempt.results.values()
+        if result.evaluator.name in marker_pass_rates
+    }
+    attempts = [
+        _fold_attempt(a, marker_pass_rates, folded_names=folded_names)
+        for a in eval_round.attempts
+    ]
     return eval_round.model_copy(update={"attempts": attempts})
 
 
-def _fold_attempt(attempt: RoundAttempt, rates: dict[str, float]) -> RoundAttempt:
+def _fold_attempt(
+    attempt: RoundAttempt, rates: dict[str, float], *, folded_names: set[str]
+) -> RoundAttempt:
     __tracebackhide__ = True
+    for name, result in attempt.results.items():
+        if name in folded_names and result.evaluator.name != name:
+            raise _name_taken_error(name, case_id=attempt.case_id)
     members: dict[str, dict[str, EvaluatorResult]] = {}
     for name, result in attempt.results.items():
         if result.evaluator.name in rates:
@@ -101,8 +136,6 @@ def _fold_attempt(attempt: RoundAttempt, rates: dict[str, float]) -> RoundAttemp
     for name, result in attempt.results.items():
         evaluator = result.evaluator.name
         if evaluator not in members:
-            if name in members:
-                raise _name_taken_error(name, case_id=attempt.case_id)
             results[name] = result
         elif evaluator not in folded:
             folded.add(evaluator)

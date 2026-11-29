@@ -53,6 +53,14 @@ describe("readResultItems", () => {
     ]);
   });
 
+  it("gives a status whose items fared differently no colour of its own", () => {
+    const unmatched = { ...matched, ok: false };
+    const read = readResultItems({ items: [matched, unmatched, matched] });
+    expect(read?.counts).toEqual([
+      { status: "matched", tone: "neutral", count: 3 },
+    ]);
+  });
+
   it("makes a column of every key but the status and the verdict", () => {
     const read = readResultItems({
       items: [missing, { status: "wrong", ok: false, got: "25", note: "unit" }],
