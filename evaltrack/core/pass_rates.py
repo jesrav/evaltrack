@@ -39,44 +39,41 @@ def raise_on_unmatched_pass_rates(
         f"evaltrack: evaluator_pass_rates names {', '.join(unmatched)}, which "
         f"no case has a result from (evaluators: {named}). The key is the "
         "evaluator's own name, not the name of one of its results. An "
-        "evaluator that returned no items in any case leaves no result "
-        "either, so one that judges the output must return something for an "
-        "empty one."
+        "evaluator that returned no assertion in any case leaves no result "
+        "either."
     )
 
 
-def raise_on_pass_rates_over_a_lone_answer(
+def raise_on_cases_without_pass_rate_results(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
-    """Refuse a rate for an evaluator that answered every case with one result
-    under its own name.
+    """Refuse a case that a named evaluator gave no result.
 
-    That is an evaluator returning a bare assertion rather than one per item.
-    A rate over it passes exactly when the assertion does, so it gates nothing.
-    The name is what tells, not the count: a set can hold a single item, and
-    how many items an evaluator judges can follow from the output.
+    A share of no assertions is no number, so the rate has nothing to gate on
+    there, and the case would pass on the evaluator's silence.
     """
     __tracebackhide__ = True
-    answers: dict[str, list[list[str]]] = {}
+    silent: dict[str, list[str]] = {}
     for attempt in eval_round.attempts:
-        by_evaluator: dict[str, list[str]] = {}
-        for name, result in attempt.results.items():
-            by_evaluator.setdefault(result.evaluator.name, []).append(name)
-        for evaluator, names in by_evaluator.items():
-            answers.setdefault(evaluator, []).append(names)
-    lone = sorted(
-        evaluator
-        for evaluator in marker_pass_rates
-        if evaluator in answers
-        and all(names == [evaluator] for names in answers[evaluator])
-    )
-    if lone:
+        # An evaluator that raised has no results either, and the crash is
+        # what the reader needs.
+        if attempt.errored:
+            continue
+        answered = {result.evaluator.name for result in attempt.results.values()}
+        for name in marker_pass_rates:
+            if name not in answered and attempt.case_id not in silent.get(name, []):
+                silent.setdefault(name, []).append(attempt.case_id)
+    if silent:
+        described = "; ".join(
+            f"{name} for {', '.join(map(repr, case_ids))}"
+            for name, case_ids in sorted(silent.items())
+        )
         raise EvalDefinitionError(
-            f"evaltrack: evaluator_pass_rates names {', '.join(lone)}, which "
-            "gave every case a single result under its own name. A rate over "
-            "one assertion passes exactly when that assertion does, so it "
-            "gates nothing. Return one assertion per item from the evaluator, "
-            "as a dict keyed by item, or take it out of evaluator_pass_rates."
+            "evaltrack: evaluator_pass_rates names an evaluator that gave a "
+            f"case no result: {described}. A rate has no share to gate on "
+            "there, so the case would pass unjudged. Return at least one "
+            "assertion from the evaluator in every case, or drop the case from "
+            "the dataset."
         )
 
 

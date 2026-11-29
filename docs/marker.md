@@ -57,11 +57,9 @@ the share that passed and the bar is the rate. The assertions are kept in the sc
 `details["items"]`, and the dashboard shows them as a table under the score, failures first. They
 are not recorded as results of their own, so the gate still reads every result.
 
-A named evaluator must answer with assertions only. An evaluator that returns a bare assertion
-answers with one result under its own name, and a rate over it gates nothing, so evaltrack refuses
-it. Like a score bar, a rate applies only to the cases the evaluator has results for. An evaluator
-that returns no items for a case leaves no result there, and one that returns none in any case is
-refused as a rate that names no evaluator.
+A named evaluator must answer with assertions only. A case with a single assertion is a share of
+one, which passes exactly when the assertion does. Unlike a score bar, a rate applies to every case:
+evaltrack refuses a case the evaluator gave no assertion, because that case would pass unjudged.
 
 A case that misses its rate fails with the share, the rate and the names of the items that failed.
 

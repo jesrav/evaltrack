@@ -6,7 +6,7 @@ from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttempt
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
-    raise_on_pass_rates_over_a_lone_answer,
+    raise_on_cases_without_pass_rate_results,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
@@ -62,6 +62,13 @@ class TestTheGate:
         attempt = _fold({**_THREE_OF_FOUR, "cited": other}, rate=0.5)
         assert attempt.results["cited"].value is False
         assert attempt.passed is False
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_a_single_assertion_decides_its_case(self, value: bool) -> None:
+        """An evaluator that judges what the task returned may get one item."""
+        attempt = _fold({"height": _assertion(value)}, rate=0.5)
+        assert attempt.results["RulesFound"].value == float(value)
+        assert attempt.passed is value
 
     def test_each_case_is_judged_on_its_own_assertions(self) -> None:
         eval_round = apply_pass_rates(
@@ -185,21 +192,26 @@ class TestRefusals:
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
 
-    def test_a_rate_for_an_evaluator_with_one_answer_under_its_own_name_is_refused(
-        self,
-    ) -> None:
-        """Such a rate passes exactly when the assertion does, so it gates
-        nothing and is a mistake about what the evaluator returns."""
-        bare = {"RulesFound": _assertion(True)}
-        with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
-            raise_on_pass_rates_over_a_lone_answer(
-                _round(bare, bare), {"RulesFound": 0.9}
+    def test_a_case_the_named_evaluator_gave_no_result_is_refused(self) -> None:
+        """Left alone, the case passes on its other results, unjudged by the
+        evaluator the rate names."""
+        other = {"cited": _assertion(True, evaluator=EvaluatorInfo(name="Other"))}
+        with pytest.raises(EvalDefinitionError, match="RulesFound for 'c1'"):
+            raise_on_cases_without_pass_rate_results(
+                _round(_THREE_OF_FOUR, other), {"RulesFound": 0.9}
             )
 
-    def test_one_item_in_every_case_is_accepted(self) -> None:
-        """How many items an evaluator judges can follow from the output, so a
-        round of single items is not a mistake in the marker."""
-        raise_on_pass_rates_over_a_lone_answer(
-            _round({"height": _assertion(True)}, {"roof": _assertion(False)}),
-            {"RulesFound": 0.9},
+    def test_a_round_in_which_every_case_has_a_result_is_accepted(self) -> None:
+        raise_on_cases_without_pass_rate_results(
+            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
         )
+
+    def test_a_crashed_case_is_not_reported_as_given_no_result(self) -> None:
+        crashed = RoundAttempt(
+            case_id="crashed", errors=[AttemptErrorRecord(message="boom")]
+        )
+        eval_round = EvalRound(
+            runner=FAKE_RUNNER,
+            attempts=[RoundAttempt(case_id="c", results=_THREE_OF_FOUR), crashed],
+        )
+        raise_on_cases_without_pass_rate_results(eval_round, {"RulesFound": 0.9})

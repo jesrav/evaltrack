@@ -24,7 +24,7 @@ from evaltrack.core.gate import (
 )
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
-    raise_on_pass_rates_over_a_lone_answer,
+    raise_on_cases_without_pass_rate_results,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.recorder import EvalRecorder
@@ -189,7 +189,7 @@ class MarkedTest:
         __tracebackhide__ = True
         rates = self.settings.evaluator_pass_rates
         raise_on_unmatched_pass_rates(eval_round, rates)
-        raise_on_pass_rates_over_a_lone_answer(eval_round, rates)
+        raise_on_cases_without_pass_rate_results(eval_round, rates)
         return apply_pass_rates(eval_round, rates)
 
     def _add(
