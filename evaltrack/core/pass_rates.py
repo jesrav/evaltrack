@@ -10,7 +10,6 @@ score's `details["items"]`. So the gate still decides on every result, and a
 run stores nothing it did not store before.
 """
 
-from collections import Counter
 from typing import Any
 
 from evaltrack.core.errors import EvalDefinitionError
@@ -73,32 +72,6 @@ def raise_on_cases_without_pass_rate_results(
             "there, so the case would pass unjudged. Return at least one "
             "assertion from the evaluator in every case, or drop the case from "
             "the dataset."
-        )
-
-
-def raise_on_pass_rates_over_one_result(
-    eval_round: EvalRound, marker_pass_rates: dict[str, float]
-) -> None:
-    """Refuse a rate for an evaluator that gave every case a single result.
-
-    A rate over one assertion passes exactly when the assertion does, so it
-    gates nothing and only renames the result. One result in some cases is
-    kept, since a set can hold a single item.
-    """
-    __tracebackhide__ = True
-    most: dict[str, int] = {}
-    for attempt in eval_round.attempts:
-        counts = Counter(r.evaluator.name for r in attempt.results.values())
-        for name, count in counts.items():
-            most[name] = max(most.get(name, 0), count)
-    single = sorted(name for name in marker_pass_rates if most.get(name) == 1)
-    if single:
-        raise EvalDefinitionError(
-            f"evaltrack: evaluator_pass_rates names {', '.join(single)}, which "
-            "gave every case a single result. A rate over one assertion passes "
-            "exactly when that assertion does, so it gates nothing. Return one "
-            "assertion per item from the evaluator, as a dict keyed by item, or "
-            "take it out of evaluator_pass_rates."
         )
 
 

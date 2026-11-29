@@ -7,7 +7,6 @@ from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttemp
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
     raise_on_cases_without_pass_rate_results,
-    raise_on_pass_rates_over_one_result,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
@@ -63,6 +62,13 @@ class TestTheGate:
         attempt = _fold({**_THREE_OF_FOUR, "cited": other}, rate=0.5)
         assert attempt.results["cited"].value is False
         assert attempt.passed is False
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_a_single_assertion_decides_its_case(self, value: bool) -> None:
+        """An evaluator that judges what the task returned may get one item."""
+        attempt = _fold({"height": _assertion(value)}, rate=0.5)
+        assert attempt.results["RulesFound"].value == float(value)
+        assert attempt.passed is value
 
     def test_each_case_is_judged_on_its_own_assertions(self) -> None:
         eval_round = apply_pass_rates(
@@ -176,21 +182,6 @@ class TestRefusals:
             ],
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
-
-    def test_a_rate_for_an_evaluator_with_one_result_in_every_case_is_refused(
-        self,
-    ) -> None:
-        """Such a rate passes exactly when the assertion does, so it gates
-        nothing and is a mistake about what the evaluator returns."""
-        one = {"found": _assertion(True)}
-        with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
-            raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
-
-    def test_one_result_in_some_cases_is_accepted(self) -> None:
-        """A case that expects a single item is still a set."""
-        raise_on_pass_rates_over_one_result(
-            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
-        )
 
     def test_a_case_the_named_evaluator_gave_no_result_is_refused(self) -> None:
         """Left alone, the case passes on its other results, unjudged by the

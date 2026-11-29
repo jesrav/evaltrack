@@ -57,10 +57,9 @@ the share that passed and the bar is the rate. The assertions are kept in the sc
 `details["items"]`, and the dashboard shows them as a table under the score, failures first. They
 are not recorded as results of their own, so the gate still reads every result.
 
-A named evaluator must answer with assertions only, and with more than one in at least one case. A
-rate over a single assertion gates nothing, so evaltrack refuses it. Unlike a score bar, a rate
-applies to every case: evaltrack refuses a case the evaluator gave no assertion, because that case
-would pass unjudged.
+A named evaluator must answer with assertions only. A case with a single assertion is a share of
+one, which passes exactly when the assertion does. Unlike a score bar, a rate applies to every case:
+evaltrack refuses a case the evaluator gave no assertion, because that case would pass unjudged.
 
 [`examples/test_10_evaluator_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_evaluator_pass_rates.py)
 is a runnable one.

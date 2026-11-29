@@ -99,17 +99,21 @@ def test_a_case_below_its_pass_rate_fails_and_says_by_how_much(
     assert "c: _Evaluator=0.75 below bar 0.9" in result.stdout.str()
 
 
-def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
+def test_a_pass_rate_over_one_assertion_in_every_case_still_gates(
     pytester: pytest.Pytester, tmp_path: Path
 ) -> None:
+    """How many items an evaluator judges can follow what the task returned,
+    so one item per case is a result and not a mistake in the marker."""
     source = make_eval_source(
         name="test_rules",
         marker='@pytest.mark.evaltrack(evaluator_pass_rates={"_Evaluator": 0.9})',
-        evaluator="return True",
+        evaluator='return {"height": False}',
     )
-    result, _ = run_eval_session(pytester, tmp_path, source)
+    result, run = run_eval_session(pytester, tmp_path, source)
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*_Evaluator, which gave every case a single result*"])
+    assert "c: _Evaluator=0 below bar 0.9" in result.stdout.str()
+    [attempt] = run.case("test_rules")["attempts"]
+    assert attempt["results"]["_Evaluator"]["reason"] == "0 of 1 passed"
 
 
 def test_a_case_the_pass_rate_evaluator_gave_no_assertion_fails_the_test(
