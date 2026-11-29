@@ -5,7 +5,7 @@ the `@pytest.mark.evaltrack` marker. Every example runs offline. The models and 
 so no API key is needed.
 
 ```bash
-uv run --with pytest-asyncio pytest examples/   # examples 1 to 6 are async tests
+uv run --with pytest-asyncio pytest examples/   # examples 1 to 6 and 10 are async tests
 uv run evaltrack ui                             # open the dashboard on the recorded runs
 ```
 
@@ -22,6 +22,7 @@ To run one example, give its path instead of `examples/`.
 | [`test_07_deepeval.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_07_deepeval.py)                       | A DeepEval `evaluate()` recorded and gated. A metric's threshold is its bar, and `score_bars` gives a bar to one without. |
 | [`test_08_deepeval_repeats.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_08_deepeval_repeats.py)       | `repeats=N` over DeepEval, which has no repeat of its own. One case fails a round, so the test fails.                     |
 | [`test_09_other_eval_runner.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_09_other_eval_runner.py)     | A translator for a runner evaltrack does not know, registered from the test file.                                         |
+| [`test_10_set_evaluators.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_set_evaluators.py)           | Evaluators that judge a set of items and leave one row per item, shown as a table under the reason.                       |
 
 ## Evaluating agents
 

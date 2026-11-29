@@ -73,6 +73,24 @@ evaltrack.converters.register(
 This is often not necessary. An evaluator that checks a tool call already records its verdict and
 its reason for each attempt.
 
+### A converter for a large ground truth
+
+A case that expects a set of items carries a long ground truth, often as the case's metadata because
+it is not shaped like the output. Stored as it is, the ground truth is a deep tree that the reader
+of a run must unfold. A converter can store one readable line per item instead:
+
+```python
+import evaltrack.converters
+
+evaltrack.converters.register(
+    "expected-rules",
+    native_types=("my_project.evals.ExpectedRules",),
+    convert=lambda expected: [str(rule) for rule in expected.rules],
+)
+```
+
+The evaluators still get the ground truth as the case holds it.
+
 ## Large outputs
 
 If each output is hundreds of kilobytes, a run of a few hundred attempts is slow to save, push and

@@ -7,6 +7,8 @@
 
 import { formatFallbackString } from "../extract";
 import { formatScore } from "../format";
+import { detailsBesideItems, readResultItems } from "../resultItems";
+import { ItemsTable } from "./ItemsTable";
 import { JsonView } from "./JsonView";
 import type { EvaluatorResult } from "../types";
 
@@ -38,6 +40,8 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
   const evaluator = blob.evaluator as EvaluatorResult["evaluator"];
   const details = blob.details as EvaluatorResult["details"];
   const extras = otherKeys(blob);
+  const items = readResultItems(details);
+  const otherDetails = items ? detailsBesideItems(details ?? {}) : details;
 
   return (
     <div className="outcome-card">
@@ -54,6 +58,15 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
           <span className="json-null">(none)</span>
         )}
       </div>
+
+      {/* Under the reason, because the items are the reason at full length:
+          the score says how many went wrong and these say which. */}
+      {items && (
+        <div className="outcome-section">
+          <div className="outcome-section-label">items</div>
+          <ItemsTable items={items} />
+        </div>
+      )}
 
       <div className="outcome-section">
         <div className="outcome-section-label">evaluator</div>
@@ -90,8 +103,8 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
           working is what a reader opens the case for. */}
       <div className="outcome-section">
         <div className="outcome-section-label">details</div>
-        {details && Object.keys(details).length > 0 ? (
-          <JsonView value={details} />
+        {otherDetails && Object.keys(otherDetails).length > 0 ? (
+          <JsonView value={otherDetails} />
         ) : (
           <span className="json-null">—</span>
         )}

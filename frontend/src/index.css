@@ -3212,6 +3212,84 @@ details summary {
   line-height: 1.5;
 }
 
+/* ---- Items an evaluator judged ---------------------------------------------- */
+.result-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.result-items-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.result-items-counts .filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+}
+
+.result-items-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.result-items-dot.fail {
+  background: var(--fail);
+}
+
+.result-items-dot.pass {
+  background: var(--pass);
+}
+
+/* An evaluator can judge seventy items. Unbounded, they push the next result
+   out of reach, so the table scrolls inside its own frame. */
+.result-items .table-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.result-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.result-items-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  background: var(--card-bg);
+}
+
+/* A cell holds a quoted rule or a sentence of explanation, so it wraps, and
+   the width floor keeps a long one from being squeezed to a word per line. */
+.result-items-table td {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 90px;
+  max-width: 360px;
+}
+
+.result-items-table td:first-child {
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .outcome-source {
   font-family: var(--code);
   font-size: 12px;

@@ -75,6 +75,45 @@ filterwarnings = [
 A task can return any object, for example the result of an agent framework, so that the evaluators
 can check more than the answer. [Stored outputs](./outputs.md) says what evaltrack stores of it.
 
+#### An evaluator that judges a set of items
+
+A score of 0.93 over 42 expected items means that three went wrong, and the reader of the run wants
+to know which. pydantic-evals keeps only the value and the reason an evaluator returns. For anything
+more, the evaluator writes into the attributes of its context, under `"evaltrack.details"` and the
+name of its result:
+
+```python
+def evaluate(self, ctx: EvaluatorContext[str, list[Rule], list[Rule]]) -> EvaluationReason:
+    items = [
+        {"status": "missing", "ok": False, "expected": "roof_pitch 25 at § 8.21",
+         "note": "no roof_pitch rule returned for § 8.21"},
+        {"status": "matched", "ok": True, "expected": "max_floors 2 at § 8.2",
+         "got": "max_floors 2 at § 8.2"},
+    ]
+    ctx.attributes.setdefault("evaltrack.details", {})["rules_found"] = {"items": items}
+    return EvaluationReason(value=0.5, reason="1 of 2 expected rules matched")
+```
+
+evaltrack stores that dict as the `details` of the result `rules_found`. The key is a plain string
+in a plain dict, so the evaluator imports nothing from evaltrack and runs the same without it.
+Details left under a name that no result of the case carries stay in the attempt's attributes.
+
+`details` holds anything. The dashboard and the report read one shape in it, `items`: a list of
+objects, each with a `status` string. They show it as a table under the reason.
+
+| Key       | Meaning                                                                                                                          |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `status`  | What happened to the item, in your own words, such as `missing`, `wrong` or `matched`. Required.                                 |
+| `ok`      | `false` when the item counts against the result, `true` when it counts for it. Leave it out for an item that counts neither way. |
+| any other | A column of the table, such as `expected`, `got` or `note`.                                                                      |
+
+The table puts the items that are not `ok` first and counts the items of each status. Select a count
+to show only those items. If one entry of `items` has no `status` string, the whole list is shown as
+plain JSON, like any other details.
+
+[`test_10_set_evaluators.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_set_evaluators.py)
+is a runnable example.
+
 ### DeepEval
 
 DeepEval's `evaluate()` scores a batch of test cases and returns the scores. It fails nothing, so

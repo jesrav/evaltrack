@@ -9,6 +9,19 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- A pydantic-evals evaluator can leave details for its result in `ctx.attributes`, under
+  `"evaltrack.details"` and the result's name. evaltrack stores them as the result's `details`.
+- The dashboard and the report show `details["items"]` as a table under the reason, one row per item
+  the evaluator judged, failures first, with a count per status that filters the table. See
+  [Eval runners › An evaluator that judges a set of items](https://evaltrack.jesravnbol.dk/latest/eval-runners/#an-evaluator-that-judges-a-set-of-items).
+
+### Changed
+
+- For pydantic-evals, an attribute named `evaltrack.details` is no longer stored in the attempt's
+  `details["attributes"]` when it names a result. It is stored on that result.
+
 ## [0.5.0] - 2026-10-25
 
 ### Added
