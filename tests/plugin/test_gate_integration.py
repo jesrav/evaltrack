@@ -91,12 +91,15 @@ def test_a_case_that_reaches_its_pass_rate_passes_with_an_item_failing(
     ]
 
 
-def test_a_case_below_its_pass_rate_fails_and_says_by_how_much(
+def test_a_case_below_its_pass_rate_fails_and_names_the_items_that_failed(
     pytester: pytest.Pytester, tmp_path: Path
 ) -> None:
     result, _ = run_eval_session(pytester, tmp_path, _make_pass_rate_source(0.9))
     result.assert_outcomes(failed=1)
-    assert "c: _Evaluator=0.75 below bar 0.9" in result.stdout.str()
+    assert (
+        "c: _Evaluator=0.75 below bar 0.9 (3 of 4 passed, failed: roof)"
+        in result.stdout.str()
+    )
 
 
 def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
@@ -107,9 +110,41 @@ def test_a_pass_rate_for_an_evaluator_with_one_result_fails_the_test(
         marker='@pytest.mark.evaltrack(evaluator_pass_rates={"_Evaluator": 0.9})',
         evaluator="return True",
     )
-    result, _ = run_eval_session(pytester, tmp_path, source)
+    result, run = run_eval_session(pytester, tmp_path, source)
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines(["*_Evaluator, which gave every case a single result*"])
+    [attempt] = run.case("test_rules")["attempts"]
+    assert list(attempt["results"]) == ["_Evaluator"], (
+        "the refused round is recorded as the runner gave it"
+    )
+
+
+def test_a_crashed_task_is_reported_before_a_refused_pass_rate(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    source = make_eval_source(
+        name="test_rules",
+        marker='@pytest.mark.evaltrack(evaluator_pass_rates={"_Evaluator": 0.9})',
+        evaluator="return True",
+        task="""\
+if x == "bad":
+    raise RuntimeError("boom")
+return x
+""",
+        body="""\
+dataset = Dataset(
+    name='d',
+    cases=[Case(name='a', inputs='bad'), Case(name='b', inputs='x')],
+    evaluators=[_Evaluator()],
+)
+evaltrack.run(lambda: asyncio.run(dataset.evaluate(_task)))
+""",
+    )
+    result, _ = run_eval_session(pytester, tmp_path, source)
+    result.assert_outcomes(failed=1)
+    stdout = result.stdout.str()
+    assert "task failures: a" in stdout
+    assert "single result" not in stdout
 
 
 # --- evaluator labels: recorded, never gated ---

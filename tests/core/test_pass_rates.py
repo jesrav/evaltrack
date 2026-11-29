@@ -6,7 +6,7 @@ from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, EvalRound, RoundAttempt
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
-    raise_on_pass_rates_over_one_result,
+    raise_on_pass_rates_over_a_lone_answer,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.results import EvaluatorInfo, EvaluatorResult
@@ -76,7 +76,7 @@ class TestTheRecordedScore:
         assert list(attempt.results) == ["RulesFound"]
         score = attempt.results["RulesFound"]
         assert (score.value, score.bar, score.marker_bar) == (0.75, 0.5, 0.5)
-        assert score.reason == "3 of 4 passed"
+        assert score.reason == "3 of 4 passed, failed: roof"
         assert score.evaluator == _RULES_FOUND
 
     def test_each_assertion_is_kept_as_an_item_of_the_score(self) -> None:
@@ -88,6 +88,15 @@ class TestTheRecordedScore:
             "reason": "no roof rule returned",
         }
         assert items[0] == {"status": "passed", "ok": True, "name": "height"}
+
+    def test_the_reason_names_the_first_failed_items_and_counts_the_rest(
+        self,
+    ) -> None:
+        results = {f"rule {i}": _assertion(False) for i in range(7)}
+        reason = _fold(results, rate=0.5).results["RulesFound"].reason
+        assert reason == (
+            "0 of 7 passed, failed: rule 0, rule 1, rule 2, rule 3, rule 4 and 2 more"
+        )
 
     def test_what_an_assertion_carried_in_its_details_is_kept_on_its_item(
         self,
@@ -176,17 +185,21 @@ class TestRefusals:
         )
         raise_on_unmatched_pass_rates(crashed, {"RulesFound": 0.9})
 
-    def test_a_rate_for_an_evaluator_with_one_result_in_every_case_is_refused(
+    def test_a_rate_for_an_evaluator_with_one_answer_under_its_own_name_is_refused(
         self,
     ) -> None:
         """Such a rate passes exactly when the assertion does, so it gates
         nothing and is a mistake about what the evaluator returns."""
-        one = {"found": _assertion(True)}
+        bare = {"RulesFound": _assertion(True)}
         with pytest.raises(EvalDefinitionError, match="names RulesFound, which"):
-            raise_on_pass_rates_over_one_result(_round(one, one), {"RulesFound": 0.9})
+            raise_on_pass_rates_over_a_lone_answer(
+                _round(bare, bare), {"RulesFound": 0.9}
+            )
 
-    def test_one_result_in_some_cases_is_accepted(self) -> None:
-        """A case that expects a single item is still a set."""
-        raise_on_pass_rates_over_one_result(
-            _round(_THREE_OF_FOUR, {"height": _assertion(True)}), {"RulesFound": 0.9}
+    def test_one_item_in_every_case_is_accepted(self) -> None:
+        """How many items an evaluator judges can follow from the output, so a
+        round of single items is not a mistake in the marker."""
+        raise_on_pass_rates_over_a_lone_answer(
+            _round({"height": _assertion(True)}, {"roof": _assertion(False)}),
+            {"RulesFound": 0.9},
         )

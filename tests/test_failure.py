@@ -213,6 +213,19 @@ class TestAssertCasesPassedMessage:
         )
         assert "c1: quality=0.42 below bar 0.8" in message
 
+    def test_score_bar_miss_carries_the_reason(self) -> None:
+        message = _read_failure_message(
+            make_round(
+                attempts=[
+                    make_attempt(
+                        "c1", scores={"quality": 0.42}, reasons={"quality": "thin"}
+                    )
+                ]
+            ),
+            score_bars={"quality": 0.8},
+        )
+        assert "c1: quality=0.42 below bar 0.8 (thin)" in message
+
     def test_met_score_bar_is_left_out(self) -> None:
         message = _read_failure_message(
             make_round(
@@ -237,7 +250,10 @@ class TestAssertCasesPassedMessage:
             make_round(
                 attempts=[
                     make_attempt(
-                        "c1", scores={"quality": 0.42}, thresholds={"quality": 0.8}
+                        "c1",
+                        scores={"quality": 0.42},
+                        thresholds={"quality": 0.8},
+                        reasons={"quality": None},
                     )
                 ]
             )

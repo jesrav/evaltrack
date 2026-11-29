@@ -24,7 +24,7 @@ from evaltrack.core.gate import (
 )
 from evaltrack.core.pass_rates import (
     apply_pass_rates,
-    raise_on_pass_rates_over_one_result,
+    raise_on_pass_rates_over_a_lone_answer,
     raise_on_unmatched_pass_rates,
 )
 from evaltrack.core.recorder import EvalRecorder
@@ -172,7 +172,7 @@ class MarkedTest:
 
     def _translate(self, result: Any) -> EvalRound:
         """Build an `EvalRound` from a runner's result, and apply the marker's
-        bars and pass rates. An `EvalRound` passes through."""
+        bars. An `EvalRound` passes through."""
         __tracebackhide__ = True
         eval_round = (
             result
@@ -180,14 +180,17 @@ class MarkedTest:
             else find_translator(result).translate(result)
         )
         raise_on_unknown_result_fields(eval_round)
-        # The only place that applies the marker's bars and pass rates.
+        # The only place that applies the marker's bars.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
-        eval_round = apply_score_bars(eval_round, self.settings.score_bars)
-        raise_on_unmatched_pass_rates(eval_round, self.settings.evaluator_pass_rates)
-        raise_on_pass_rates_over_one_result(
-            eval_round, self.settings.evaluator_pass_rates
-        )
-        return apply_pass_rates(eval_round, self.settings.evaluator_pass_rates)
+        return apply_score_bars(eval_round, self.settings.score_bars)
+
+    def _fold_pass_rates(self, eval_round: EvalRound) -> EvalRound:
+        """Apply the marker's pass rates. The only place that does."""
+        __tracebackhide__ = True
+        rates = self.settings.evaluator_pass_rates
+        raise_on_unmatched_pass_rates(eval_round, rates)
+        raise_on_pass_rates_over_a_lone_answer(eval_round, rates)
+        return apply_pass_rates(eval_round, rates)
 
     def _add(
         self,
@@ -226,7 +229,16 @@ class MarkedTest:
             repeats=self.settings.repeats,
             flake_reruns=self.settings.flake_reruns,
         )
+        # A round the rates refuse is recorded as the runner gave it, so it is
+        # still inspectable, and its crash report comes before the refusal.
+        refusal: EvalDefinitionError | None = None
+        try:
+            eval_round = self._fold_pass_rates(eval_round)
+        except EvalDefinitionError as exc:
+            refusal = exc
         self._add(eval_round, continuing=continuing)
+        if refusal is not None:
+            raise refusal
         # After the record, so a round the gate refuses is still inspectable,
         # and after the crash report, which is the root cause when both apply.
         raise_unless_every_result_gates(eval_round, self.nodeid)

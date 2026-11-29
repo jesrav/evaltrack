@@ -10,7 +10,6 @@ score's `details["items"]`. So the gate still decides on every result, and a
 run stores nothing it did not store before.
 """
 
-from collections import Counter
 from typing import Any
 
 from evaltrack.core.errors import EvalDefinitionError
@@ -37,35 +36,47 @@ def raise_on_unmatched_pass_rates(
         return
     named = ", ".join(sorted(produced)) or "none"
     raise EvalDefinitionError(
-        f"pass rate(s) {', '.join(unmatched)} name an evaluator no case has a "
-        f"result from (evaluators: {named}). The key is the evaluator's own "
-        "name, not the name of one of its results."
+        f"evaltrack: evaluator_pass_rates names {', '.join(unmatched)}, which "
+        f"no case has a result from (evaluators: {named}). The key is the "
+        "evaluator's own name, not the name of one of its results. An "
+        "evaluator that returned no items in any case leaves no result "
+        "either, so one that judges the output must return something for an "
+        "empty one."
     )
 
 
-def raise_on_pass_rates_over_one_result(
+def raise_on_pass_rates_over_a_lone_answer(
     eval_round: EvalRound, marker_pass_rates: dict[str, float]
 ) -> None:
-    """Refuse a rate for an evaluator that gave every case a single result.
+    """Refuse a rate for an evaluator that answered every case with one result
+    under its own name.
 
-    A rate over one assertion passes exactly when the assertion does, so it
-    gates nothing and only renames the result. One result in some cases is
-    kept, since a set can hold a single item.
+    That is an evaluator returning a bare assertion rather than one per item.
+    A rate over it passes exactly when the assertion does, so it gates nothing.
+    The name is what tells, not the count: a set can hold a single item, and
+    how many items an evaluator judges can follow from the output.
     """
     __tracebackhide__ = True
-    most: dict[str, int] = {}
+    answers: dict[str, list[list[str]]] = {}
     for attempt in eval_round.attempts:
-        counts = Counter(r.evaluator.name for r in attempt.results.values())
-        for name, count in counts.items():
-            most[name] = max(most.get(name, 0), count)
-    single = sorted(name for name in marker_pass_rates if most.get(name) == 1)
-    if single:
+        by_evaluator: dict[str, list[str]] = {}
+        for name, result in attempt.results.items():
+            by_evaluator.setdefault(result.evaluator.name, []).append(name)
+        for evaluator, names in by_evaluator.items():
+            answers.setdefault(evaluator, []).append(names)
+    lone = sorted(
+        evaluator
+        for evaluator in marker_pass_rates
+        if evaluator in answers
+        and all(names == [evaluator] for names in answers[evaluator])
+    )
+    if lone:
         raise EvalDefinitionError(
-            f"evaltrack: evaluator_pass_rates names {', '.join(single)}, which "
-            "gave every case a single result. A rate over one assertion passes "
-            "exactly when that assertion does, so it gates nothing. Return one "
-            "assertion per item from the evaluator, as a dict keyed by item, or "
-            "take it out of evaluator_pass_rates."
+            f"evaltrack: evaluator_pass_rates names {', '.join(lone)}, which "
+            "gave every case a single result under its own name. A rate over "
+            "one assertion passes exactly when that assertion does, so it "
+            "gates nothing. Return one assertion per item from the evaluator, "
+            "as a dict keyed by item, or take it out of evaluator_pass_rates."
         )
 
 
@@ -135,13 +146,14 @@ def _fold(
             "A pass rate counts assertions. Return a bool per item, or bar the "
             "scores with score_bars."
         )
-    passed = sum(result.value is True for result in members.values())
+    failed = [name for name, result in members.items() if result.value is not True]
+    passed = len(members) - len(failed)
     infos = {id(r.evaluator): r.evaluator for r in members.values()}.values()
     first, *rest = infos
     return EvaluatorResult(
         value=passed / len(members),
         marker_bar=rate,
-        reason=f"{passed} of {len(members)} passed",
+        reason=f"{passed} of {len(members)} passed" + _describe_failed(failed),
         # Several instances of one evaluator, each built for its own item,
         # share a name and nothing else.
         evaluator=first
@@ -149,6 +161,14 @@ def _fold(
         else EvaluatorInfo(name=evaluator),
         details={"items": [_item(name, result) for name, result in members.items()]},
     )
+
+
+def _describe_failed(names: list[str], *, limit: int = 5) -> str:
+    """The failed items by name, cut short so the reason stays a sentence."""
+    if not names:
+        return ""
+    more = f" and {len(names) - limit} more" if len(names) > limit else ""
+    return f", failed: {', '.join(names[:limit])}{more}"
 
 
 def _item(name: str, result: EvaluatorResult) -> dict[str, Any]:
