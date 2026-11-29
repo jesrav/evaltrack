@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   See
   [Translators › Items in a result's details](https://evaltrack.jesravnbol.dk/latest/translators/#items-in-a-results-details).
 
+### Changed
+
+- The failure line of a score below its bar now ends with the evaluator's reason, as in
+  `quality=0.42 below bar 0.8 (thin)`. It carried the value and the bar only.
+
 ## [0.5.0] - 2026-10-25
 
 ### Added

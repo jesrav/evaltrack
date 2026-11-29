@@ -61,6 +61,13 @@ A named evaluator must answer with assertions only. A case with a single asserti
 one, which passes exactly when the assertion does. Unlike a score bar, a rate applies to every case:
 evaltrack refuses a case the evaluator gave no assertion, because that case would pass unjudged.
 
+**A named evaluator must answer every case with at least one assertion.** An evaluator that judges
+what the task returned, one assertion per returned item, has no item to judge when the task returns
+nothing. evaltrack cannot tell that empty answer from a misspelt key, so it refuses the round with
+an `EvalDefinitionError`, which `flake_reruns` does not retry. Return one assertion for the empty
+set instead, saying what an empty answer means: a pass if returning nothing is acceptable to this
+evaluator, a fail if not.
+
 A case that misses its rate fails with the share, the rate and the names of the items that failed.
 
 [`examples/test_10_evaluator_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_evaluator_pass_rates.py)

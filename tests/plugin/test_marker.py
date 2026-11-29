@@ -475,6 +475,29 @@ def test_nearer_score_bars_replace_the_outer_dict(
     )
 
 
+def test_nearer_evaluator_pass_rates_replace_the_outer_dict(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """A merge would keep the file's rate for an evaluator this test does not
+    run, and that rate is refused as unmatched."""
+    out = tmp_path / "run.json"
+    pytester.makepyfile(
+        test_x=_make_chained_marker_source(
+            "{}",
+            module_marker="pytest.mark.evaltrack("
+            "evaluator_pass_rates={'NotRunHere': 0.9})",
+            test_marker="@pytest.mark.evaltrack("
+            "evaluator_pass_rates={'_Evaluator': 0.5})",
+        )
+    )
+    result = run_pytest(pytester, f"--evaltrack-run-file={out}")
+    result.assert_outcomes(passed=1)
+
+    data = read_run(out)
+    test = data["tests"][find_nodeid(data, "test_scored")]
+    assert test["marker"]["evaluator_pass_rates"] == {"_Evaluator": 0.5}
+
+
 _PARAM_MARKER_SOURCE = make_eval_source(
     name="test_scored",
     args="model",

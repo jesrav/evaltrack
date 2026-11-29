@@ -58,11 +58,21 @@ class RulesFound(Evaluator[str, list[Rule], list[Rule]]):
 
     The expected rules are the case's metadata. A result's name must be unique
     in its case, so each one says which side of the comparison it names.
+
+    A rate needs at least one assertion in every case, so a case that expects
+    no rule answers with one for the empty set.
     """
 
     def evaluate(
         self, ctx: EvaluatorContext[str, list[Rule], list[Rule]]
     ) -> dict[str, EvaluationReason]:
+        if not ctx.metadata:
+            return {
+                "expected no rules": EvaluationReason(
+                    value=not ctx.output,
+                    reason=f"returned {len(ctx.output)}" if ctx.output else None,
+                )
+            }
         returned = {(r.kind, r.section): r for r in ctx.output}
         results: dict[str, EvaluationReason] = {}
         for rule in ctx.metadata or []:
@@ -80,11 +90,17 @@ class RulesFound(Evaluator[str, list[Rule], list[Rule]]):
 
 
 class NoInventedRules(Evaluator[str, list[Rule], list[Rule]]):
-    """One assertion per returned rule: the case expects it."""
+    """One assertion per returned rule: the case expects it.
+
+    A task that returns nothing invented nothing, which is one passing
+    assertion rather than none. Missing rules are for `RulesFound` to fail.
+    """
 
     def evaluate(
         self, ctx: EvaluatorContext[str, list[Rule], list[Rule]]
     ) -> dict[str, bool]:
+        if not ctx.output:
+            return {"returned no rules": True}
         expected = set(map(str, ctx.metadata or []))
         return {f"returned {rule}": str(rule) in expected for rule in ctx.output}
 

@@ -145,8 +145,7 @@ def _fold(
         )
     failed = [name for name, result in members.items() if result.value is not True]
     passed = len(members) - len(failed)
-    infos = {id(r.evaluator): r.evaluator for r in members.values()}.values()
-    first, *rest = infos
+    first, *rest = (result.evaluator for result in members.values())
     return EvaluatorResult(
         value=passed / len(members),
         marker_bar=rate,
@@ -160,12 +159,23 @@ def _fold(
     )
 
 
-def _describe_failed(names: list[str], *, limit: int = 5) -> str:
-    """The failed items by name, cut short so the reason stays a sentence."""
+def _describe_failed(names: list[str], *, budget: int = 100) -> str:
+    """The failed items by name, as many as fit in `budget` characters and at
+    least one.
+
+    By length rather than by count: a reason is cut to one short line where a
+    failure is reported, and a cut inside the list loses the count of the rest.
+    """
     if not names:
         return ""
-    more = f" and {len(names) - limit} more" if len(names) > limit else ""
-    return f", failed: {', '.join(names[:limit])}{more}"
+    shown = names[:1]
+    for name in names[1:]:
+        if len(", ".join([*shown, name])) > budget:
+            break
+        shown.append(name)
+    rest = len(names) - len(shown)
+    more = f" and {rest} more" if rest else ""
+    return f", failed: {', '.join(shown)}{more}"
 
 
 def _item(name: str, result: EvaluatorResult) -> dict[str, Any]:

@@ -201,7 +201,7 @@ class MarkerKwargs(BaseModel):
 
 def _resolve_marker_kwargs(node: pytest.Item) -> dict[str, Any]:
     """Merge the marker chain. Each kwarg comes from the closest marker that sets
-    it, `score_bars` as a whole dict."""
+    it, and a dict kwarg comes as a whole dict."""
     merged: dict[str, Any] = {}
     # `iter_markers` yields closest first.
     for marker in node.iter_markers("evaltrack"):

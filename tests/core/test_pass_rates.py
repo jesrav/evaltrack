@@ -96,14 +96,31 @@ class TestTheRecordedScore:
         }
         assert items[0] == {"status": "passed", "ok": True, "name": "height"}
 
-    def test_the_reason_names_the_first_failed_items_and_counts_the_rest(
+    def test_the_reason_names_the_failed_items_that_fit_and_counts_the_rest(
         self,
     ) -> None:
+        results = {f"expected rule {i:030}": _assertion(False) for i in range(7)}
+        reason = _fold(results, rate=0.5).results["RulesFound"].reason
+        assert reason == (
+            f"0 of 7 passed, failed: expected rule {0:030}, expected rule {1:030}"
+            " and 5 more"
+        )
+
+    def test_the_reason_names_every_failed_item_when_they_all_fit(self) -> None:
         results = {f"rule {i}": _assertion(False) for i in range(7)}
         reason = _fold(results, rate=0.5).results["RulesFound"].reason
         assert reason == (
-            "0 of 7 passed, failed: rule 0, rule 1, rule 2, rule 3, rule 4 and 2 more"
+            "0 of 7 passed, failed: rule 0, rule 1, rule 2, rule 3, rule 4, rule 5,"
+            " rule 6"
         )
+
+    def test_a_failed_item_longer_than_the_reason_allows_is_still_named(
+        self,
+    ) -> None:
+        long_name = "expected " + "x" * 200
+        results = {long_name: _assertion(False), "other": _assertion(False)}
+        reason = _fold(results, rate=0.5).results["RulesFound"].reason
+        assert reason == f"0 of 2 passed, failed: {long_name} and 1 more"
 
     def test_what_an_assertion_carried_in_its_details_is_kept_on_its_item(
         self,
