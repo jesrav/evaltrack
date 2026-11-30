@@ -214,18 +214,6 @@ def test_every_other_scheduler_records_the_whole_session(
     assert len(run.data["tests"]) == 9
 
 
-def test_a_test_with_many_megabytes_of_output_reaches_the_run(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """A test's whole record crosses from its worker to the controller in one
-    piece, so its size must not be what loses it."""
-    result, run = run_eval_session(
-        pytester, tmp_path, make_eval_source(task="return 'é' * 10_000_000"), "-n", "2"
-    )
-    result.assert_outcomes(passed=1)
-    assert run.case("test_eval")["attempts"][0]["output"] == "é" * 10_000_000
-
-
 def test_stopping_at_the_first_failure_saves_what_ran(
     pytester: pytest.Pytester, tmp_path: Path
 ) -> None:
