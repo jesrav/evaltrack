@@ -64,6 +64,32 @@ kwarg takes its value from the closest marker that sets it, and `score_bars` is 
 rather than merged key by key. That is what lets a test drop a bar its file declared, which it has
 to do when its dataset produces other scores.
 
+## Running in parallel (pytest-xdist)
+
+Evals spend most of their time waiting on a model, so they parallelize well. With [pytest-xdist]
+installed, `pytest -n 4` runs the marked tests on four workers and still records **one run**. It
+holds the same tests, in the same order, as an undistributed session would record. `repeats` and
+`flake_reruns` work as usual, since all of a test's rounds happen on the worker that runs it.
+
+What to know before turning it on:
+
+- **A problem that normally stops the session fails each marked test instead.** Without xdist, a bad
+  marker kwarg or a repository that cannot take the run ends the session before its first test. A
+  worker cannot end the session, so each marked test fails at setup with the same message, before
+  its eval runs. The exit code is then that of failed tests, not of a usage error. A bad marker on a
+  deselected test is not reported.
+- **`--dist each` is refused** on marked tests. It runs every test on every worker, and a test
+  records one eval per run.
+- **A test whose worker dies is recorded as `errored`** with no cases, so the run does not look like
+  one that never had the test.
+- **Fixtures are per worker.** A session-scoped fixture is built once in each worker process, so a
+  client or cache it holds is not shared between workers.
+- **Your provider's rate limits are shared.** Every worker calls the model at once. Rate-limit
+  errors surface as `EvalExecutionError`, which `flake_reruns` does not retry, so pick a worker
+  count your quota can take.
+- **`--looponfail` records a run per loop**, each holding only the tests that loop ran. Keep it for
+  local iteration, and write no run file into the directory it watches.
+
 ## Without the marker
 
 Your runner behaves exactly as it does on its own, the test gates whatever it asserts itself, and
@@ -75,5 +101,6 @@ nothing is recorded.
 [CI/CD](./ci-cd.md)
 
 [configuration reference]: ./configuration.md#marker-keyword-arguments
+[pytest-xdist]: https://github.com/pytest-dev/pytest-xdist
 [xfail]:
   https://docs.pytest.org/en/stable/how-to/skipping.html#xfail-mark-test-functions-as-expected-to-fail

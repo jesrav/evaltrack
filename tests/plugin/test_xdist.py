@@ -203,6 +203,39 @@ def test_a_session_named_by_its_transports_records_too(
     assert run.test("test_records_eval")["outcome"] == "passed"
 
 
+@pytest.mark.parametrize("dist", ["loadscope", "loadfile", "loadgroup", "worksteal"])
+def test_every_other_scheduler_records_the_whole_session(
+    pytester: pytest.Pytester, tmp_path: Path, dist: str
+) -> None:
+    result, run = run_eval_session(
+        pytester, tmp_path, _MIXED_SOURCE, "-n", "2", "--dist", dist
+    )
+    result.assert_outcomes(passed=7, failed=2, skipped=1)
+    assert len(run.data["tests"]) == 9
+
+
+def test_a_test_with_many_megabytes_of_output_reaches_the_run(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """A test's whole record crosses from its worker to the controller in one
+    piece, so its size must not be what loses it."""
+    result, run = run_eval_session(
+        pytester, tmp_path, make_eval_source(task="return 'é' * 10_000_000"), "-n", "2"
+    )
+    result.assert_outcomes(passed=1)
+    assert run.case("test_eval")["attempts"][0]["output"] == "é" * 10_000_000
+
+
+def test_stopping_at_the_first_failure_saves_what_ran(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    result, run = run_eval_session(
+        pytester, tmp_path, make_eval_source(evaluator="return False"), "-n", "2", "-x"
+    )
+    result.assert_outcomes(failed=1)
+    assert run.test("test_eval")["outcome"] == "failed"
+
+
 def test_zero_workers_is_unaffected(pytester: pytest.Pytester, tmp_path: Path) -> None:
     """`-n 0` asks xdist for no distribution, a common way to switch it off in a
     shared config. No worker starts, so the session records as usual."""

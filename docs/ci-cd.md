@@ -126,8 +126,9 @@ That is the whole integration. What the job around it has to get right:
 - **Push even when an eval failed.** The run is written when the pytest session finishes, whatever
   the verdicts, so guard the push on the file existing rather than on the test step passing. The run
   you most need in the dashboard is the one that caught a regression.
-- **Do not run the eval step under [pytest-xdist]** (`-n`). evaltrack does not support it and fails
-  every marked test.
+- **Parallelize with [pytest-xdist]** (`-n`) if the eval step is slow. The session still writes one
+  run. See
+  [The evaltrack marker › Running in parallel](./marker.md#running-in-parallel-pytest-xdist).
 - **Override the git context**, as above, or the run records no commit. See
   [Configuration › Environment variables](./configuration.md#environment-variables).
 
