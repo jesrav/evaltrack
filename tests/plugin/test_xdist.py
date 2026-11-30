@@ -1,0 +1,329 @@
+"""Eval tests under pytest-xdist.
+
+Each worker records the tests it runs, and the controller saves them as one
+run. What an undistributed session refuses before its first test, a
+distributed one refuses per test.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from evaltrack.pytest_plugin import (
+    _in_xdist_worker,  # pyright: ignore[reportPrivateUsage]
+)
+
+from .helpers import (
+    EVAL_TEST_SOURCE,
+    FLAKY_ONCE_EVALUATOR,
+    FLAKY_ONCE_PREAMBLE,
+    SENTINEL_TEST_SOURCE,
+    RecordedRun,
+    find_nodeid,
+    make_eval_source,
+    read_run,
+    run_eval_session,
+    run_pytest,
+)
+
+pytest_plugins = ["pytester"]
+
+
+# --- what counts as a worker ---
+
+
+def test_a_process_xdist_did_not_start_is_no_worker(pytester: pytest.Pytester) -> None:
+    assert not _in_xdist_worker(pytester.parseconfig())
+
+
+def test_a_worker_is_recognized_by_its_worker_input(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = pytester.parseconfig()
+    monkeypatch.setattr(config, "workerinput", {}, raising=False)
+    assert _in_xdist_worker(config)
+
+
+def test_a_nested_session_on_a_worker_is_no_worker(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker's environment reaches every pytest session it starts. Only the
+    worker's own config carries `workerinput`, so a nested session still saves
+    its own run."""
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert not _in_xdist_worker(pytester.parseconfig())
+
+
+# --- sessions with nothing to record ---
+
+
+def test_xdist_session_of_unmarked_tests_runs(pytester: pytest.Pytester) -> None:
+    """The plugin auto-loads on install, so a distributed session that never
+    asked for evaltrack must run untouched."""
+    pytester.makepyfile(test_x="def test_a():\n    pass\n\ndef test_b():\n    pass\n")
+    result = run_pytest(pytester, "-n", "2")
+    result.assert_outcomes(passed=2)
+    assert result.ret == pytest.ExitCode.OK
+
+
+def test_xdist_session_survives_a_marker_typo_it_does_not_run(
+    pytester: pytest.Pytester,
+) -> None:
+    """A worker cannot abort the session over a bad marker, so it reports one
+    only on the test that carries it. A deselected test never reports."""
+    pytester.makepyfile(
+        test_plain="def test_a():\n    pass\n\ndef test_b():\n    pass\n",
+        test_evals="import pytest\n\n"
+        "@pytest.mark.evaltrack(score_barz={'quality': 0.8})\n"
+        "def test_typo():\n    pass\n",
+    )
+    result = run_pytest(pytester, "-n", "2", "-m", "not evaltrack")
+    result.assert_outcomes(passed=2)
+    assert result.ret == pytest.ExitCode.OK
+    assert "INTERNALERROR" not in result.stdout.str()
+
+
+# --- one run from many workers ---
+
+_WEIRD_OUTPUT_PREAMBLE = """\
+class _Weird:
+    def __repr__(self):
+        return "<weird>"
+"""
+
+# Every outcome a marked test can reach, an output only `repr()` can store, and
+# an unmarked test. The parametrized test gives each worker something to run.
+_MIXED_SOURCE = (
+    make_eval_source(name="test_passes", preamble=_WEIRD_OUTPUT_PREAMBLE)
+    + """\
+
+@pytest.mark.evaltrack
+@pytest.mark.parametrize("n", range(4))
+def test_many(n):
+    '''Evaluates once per parameter.'''
+    dataset = Dataset(
+        name="d",
+        cases=[Case(name=f"c{n}", inputs=n, expected_output=n)],
+        evaluators=[_Evaluator()],
+    )
+    evaltrack.run(lambda: asyncio.run(dataset.evaluate(_task)))
+
+async def _weird_task(x):
+    return _Weird()
+
+class _Fails(Evaluator):
+    def evaluate(self, ctx):
+        return False
+
+@pytest.mark.evaltrack(repeats=2)
+def test_repeats():
+    dataset = Dataset(name="d", cases=[Case(name="c", inputs="x")], evaluators=[_Evaluator()])
+    evaltrack.run(lambda: asyncio.run(dataset.evaluate(_weird_task)))
+
+@pytest.mark.evaltrack
+def test_fails():
+    dataset = Dataset(name="d", cases=[Case(name="c", inputs="x")], evaluators=[_Fails()])
+    evaltrack.run(lambda: asyncio.run(dataset.evaluate(_task)))
+
+@pytest.mark.evaltrack
+def test_evaluates_nothing():
+    pass
+
+@pytest.mark.evaltrack
+@pytest.mark.skip(reason="not today")
+def test_skips():
+    pass
+
+def test_plain():
+    pass
+"""
+)
+
+
+def _without_timings(value: Any) -> Any:
+    """A stored value with every task duration dropped, since two sessions never
+    time alike."""
+    if isinstance(value, dict):
+        return {
+            key: _without_timings(inner)
+            for key, inner in value.items()
+            if key != "task_duration"
+        }
+    if isinstance(value, list):
+        return [_without_timings(inner) for inner in value]
+    return value
+
+
+def test_a_distributed_session_records_what_an_undistributed_one_does(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """The tests, their order, and everything stored under each."""
+    pytester.makepyfile(test_x=_MIXED_SOURCE)
+    serial_file, distributed_file = tmp_path / "serial.json", tmp_path / "dist.json"
+
+    serial = run_pytest(pytester, f"--evaltrack-run-file={serial_file}")
+    distributed = run_pytest(
+        pytester, "-n", "3", f"--evaltrack-run-file={distributed_file}"
+    )
+
+    serial.assert_outcomes(passed=7, failed=2, skipped=1)
+    distributed.assert_outcomes(passed=7, failed=2, skipped=1)
+    assert distributed.ret == pytest.ExitCode.TESTS_FAILED
+    recorded = read_run(distributed_file)["tests"]
+    expected = read_run(serial_file)["tests"]
+    assert list(recorded) == list(expected)
+    assert _without_timings(recorded) == _without_timings(expected)
+
+
+def test_a_distributed_session_saves_one_run_to_a_repository(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    repository_dir = tmp_path / "repository"
+    pytester.makepyfile(test_x=_MIXED_SOURCE)
+    result = run_pytest(pytester, "-n", "3", f"--evaltrack-repository={repository_dir}")
+    saved = list((repository_dir / "runs").iterdir())
+    assert len(saved) == 1, "one session is one run, however many workers ran it"
+    run = json.loads(saved[0].read_text())
+    assert len(run["tests"]) == 9
+    # The run had failures, so the controller points at it.
+    assert f"evaltrack ui --run-id {run['id']}" in result.stdout.str()
+
+
+def test_a_session_named_by_its_transports_records_too(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """`-n` is only the shorthand. A session that names its transports is
+    distributed just the same, and it never sets `numprocesses`."""
+    result, run = run_eval_session(
+        pytester, tmp_path, EVAL_TEST_SOURCE, "--dist", "load", "--tx", "2*popen"
+    )
+    result.assert_outcomes(passed=1)
+    assert run.test("test_records_eval")["outcome"] == "passed"
+
+
+def test_zero_workers_is_unaffected(pytester: pytest.Pytester, tmp_path: Path) -> None:
+    """`-n 0` asks xdist for no distribution, a common way to switch it off in a
+    shared config. No worker starts, so the session records as usual."""
+    out = tmp_path / "run.json"
+    pytester.makepyfile(test_x=EVAL_TEST_SOURCE)
+    result = run_pytest(pytester, "-n", "0", f"--evaltrack-run-file={out}")
+    result.assert_outcomes(passed=1)
+    assert find_nodeid(read_run(out), "test_records_eval")
+
+
+def test_a_flake_rerun_stays_on_the_worker_that_ran_the_test(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    result, run = run_eval_session(
+        pytester,
+        tmp_path,
+        make_eval_source(
+            marker="@pytest.mark.evaltrack(flake_reruns=1)",
+            preamble=FLAKY_ONCE_PREAMBLE,
+            evaluator=FLAKY_ONCE_EVALUATOR,
+        ),
+        "-n",
+        "2",
+    )
+    result.assert_outcomes(passed=1)
+    outcomes = [attempt["outcome"] for attempt in run.case("test_eval")["attempts"]]
+    assert outcomes == ["failed", "passed"]
+
+
+def test_a_large_output_on_a_worker_is_reported(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    result, _ = run_eval_session(
+        pytester, tmp_path, make_eval_source(task="return x * 300_000"), "-n", "2"
+    )
+    result.assert_outcomes(passed=1)
+    out = result.stdout.str()
+    assert "1 attempt(s) recorded an output larger than 256 KB" in out
+    assert "test_x.py::test_eval, case 'c'" in out
+
+
+def test_a_test_whose_worker_dies_is_recorded_as_errored(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """The worker never sends the test's final record. Leaving the test out
+    would make the run look like one that never had it."""
+    source = EVAL_TEST_SOURCE + (
+        "\n@pytest.mark.evaltrack\ndef test_dies():\n    import os\n    os._exit(1)\n"
+    )
+    result, run = run_eval_session(pytester, tmp_path, source, "-n", "2")
+    result.assert_outcomes(passed=1, failed=1)
+    assert run.test("test_dies")["outcome"] == "errored"
+    assert run.test("test_dies")["cases"] == {}
+    assert run.test("test_records_eval")["outcome"] == "passed"
+
+
+# --- refused per test, since a worker cannot abort the session ---
+
+
+def _assert_refused_without_running(
+    result: pytest.RunResult, pytester: pytest.Pytester, run: RecordedRun
+) -> None:
+    """The session must use `SENTINEL_TEST_SOURCE`, whose two marked tests are
+    the ones refused."""
+    result.assert_outcomes(errors=2)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    assert "INTERNALERROR" not in result.stdout.str()
+    assert not (pytester.path / "SENTINEL").exists(), (
+        "the refusal must come before any eval body runs"
+    )
+    assert not run.path.exists()
+
+
+def test_a_bad_marker_fails_its_test_on_a_worker(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    source = make_eval_source(
+        marker="@pytest.mark.evaltrack(score_barz={'quality': 0.8})"
+    )
+    source += "\ndef test_plain():\n    pass\n"
+    result, run = run_eval_session(pytester, tmp_path, source, "-n", "2")
+    result.assert_outcomes(passed=1, errors=1)
+    out = result.stdout.str()
+    assert "unknown kwarg 'score_barz'" in out
+    assert "Did you mean 'score_bars'?" in out
+    assert "INTERNALERROR" not in out
+    assert not run.path.exists()
+
+
+def test_an_unusable_repository_fails_every_marked_test_before_it_evaluates(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("")
+    pytester.makepyfile(test_x=SENTINEL_TEST_SOURCE)
+    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={blocker}/repo")
+    _assert_refused_without_running(result, pytester, RecordedRun(tmp_path / "none"))
+    assert "evaltrack repository: cannot create" in result.stdout.str()
+
+
+def test_an_unusable_repository_spares_unmarked_tests(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("")
+    pytester.makepyfile(test_x=EVAL_TEST_SOURCE + "\ndef test_plain():\n    pass\n")
+    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={blocker}/repo")
+    result.assert_outcomes(passed=1, errors=1)
+
+
+def test_dist_each_is_refused(pytester: pytest.Pytester, tmp_path: Path) -> None:
+    """`--dist each` runs every test on every worker, and a test records one
+    eval per run. Each of the two workers refuses both marked tests."""
+    out = tmp_path / "run.json"
+    pytester.makepyfile(test_x=SENTINEL_TEST_SOURCE)
+    result = run_pytest(
+        pytester, "-n", "2", "--dist", "each", f"--evaltrack-run-file={out}"
+    )
+    result.assert_outcomes(errors=4)
+    assert "does not support `--dist each`" in result.stdout.str()
+    assert not (pytester.path / "SENTINEL").exists(), (
+        "the refusal must come before any eval body runs"
+    )
+    assert not out.exists()

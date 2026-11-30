@@ -1,6 +1,7 @@
 """Records each test's rounds during a pytest session and produces a
 `RunRecord`. The run's id is a ULID assigned at construction."""
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -94,17 +95,24 @@ class EvalRecorder:
         self.large_output_bytes: int = large_output_bytes
         self.tests: dict[str, _TestAccumulator] = {}
         self.large_outputs: list[LargeOutput] = []
+        self._adopted: dict[str, RecordedTest] = {}
+        self._test_order: dict[str, int] | None = None
 
     def _get_recorded_test(self, nodeid: str) -> _TestAccumulator:
         return self.tests.setdefault(nodeid, _TestAccumulator())
 
     @property
     def has_rounds(self) -> bool:
-        return any(rec.rounds for rec in self.tests.values())
+        # An adopted test has a marker exactly when it recorded a round.
+        return any(rec.rounds for rec in self.tests.values()) or any(
+            test.marker is not None for test in self._adopted.values()
+        )
 
     @property
     def has_failures(self) -> bool:
-        return any(rec.outcome in FAILING_OUTCOMES for rec in self.tests.values())
+        outcomes = [rec.outcome for rec in self.tests.values()]
+        outcomes += [test.outcome for test in self._adopted.values()]
+        return any(outcome in FAILING_OUTCOMES for outcome in outcomes)
 
     def has_evaluated(self, nodeid: str) -> bool:
         """Whether the test recorded a top-level eval."""
@@ -148,10 +156,17 @@ class EvalRecorder:
 
     def set_test_outcome(self, nodeid: str, outcome: TestOutcome) -> None:
         """Record a test's pytest outcome, the authoritative pass/fail for the test."""
+        adopted = self._adopted.get(nodeid)
+        if adopted is not None:
+            self._adopted[nodeid] = adopted.model_copy(update={"outcome": outcome})
+            return
         self._get_recorded_test(nodeid).outcome = outcome
 
     def get_test_outcome(self, nodeid: str) -> TestOutcome | None:
         """The outcome recorded so far, or None while the test has none."""
+        adopted = self._adopted.get(nodeid)
+        if adopted is not None:
+            return adopted.outcome
         rec = self.tests.get(nodeid)
         return rec.outcome if rec is not None else None
 
@@ -163,12 +178,49 @@ class EvalRecorder:
         if docstring:
             self._get_recorded_test(nodeid).docstring = docstring
 
+    def build_test(self, nodeid: str) -> RecordedTest:
+        """One test as `to_run_record` would store it now. A test that recorded
+        nothing yet builds empty."""
+        adopted = self._adopted.get(nodeid)
+        if adopted is not None:
+            return adopted
+        return self._build_recorded_test(self.tests.get(nodeid, _TestAccumulator()))
+
+    def adopt_test(
+        self,
+        nodeid: str,
+        recorded: RecordedTest,
+        *,
+        large_outputs: Iterable[LargeOutput] = (),
+    ) -> None:
+        """Take a test that another recorder built, as part of this run. A later
+        adoption of the same test replaces the earlier one.
+
+        Args:
+            large_outputs: Added to `large_outputs` as given, so pass them with
+                one adoption of the test only.
+        """
+        self._adopted[nodeid] = recorded
+        self.large_outputs.extend(large_outputs)
+
+    def set_test_order(self, nodeids: Sequence[str]) -> None:
+        """Store the run's tests in this order instead of the order they were
+        recorded in. A test not named here sorts last."""
+        self._test_order = {nodeid: rank for rank, nodeid in enumerate(nodeids)}
+
     def to_run_record(self) -> RunRecord:
         """Build the recorded state into a `RunRecord`, with each test's rounds merged
         into multi-attempt cases."""
         tests = {
             nodeid: self._build_recorded_test(rec) for nodeid, rec in self.tests.items()
         }
+        tests.update(self._adopted)
+        if self._test_order is not None:
+            order = self._test_order
+            # The sort is stable, so unnamed tests keep their recorded order.
+            tests = dict(
+                sorted(tests.items(), key=lambda kv: order.get(kv[0], len(order)))
+            )
         return RunRecord(
             run_schema_version=RUN_SCHEMA_VERSION,
             id=self.id,

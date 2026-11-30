@@ -2,8 +2,7 @@
 
 Covers `--evaltrack-run-file`, `--evaltrack-repository`, and the precedence
 between the flag, the environment and the config. Also the startup checks on
-the save target, how a failed save is reported, and the refusal of eval tests
-under pytest-xdist.
+the save target, and how a failed save is reported.
 """
 
 import importlib.metadata
@@ -17,7 +16,6 @@ import pytest
 from evaltrack.core.errors import RepositoryUnavailableError
 from evaltrack.core.run_record import parse_run_json
 from evaltrack.pytest_plugin import (
-    _in_xdist_worker,  # pyright: ignore[reportPrivateUsage]
     _validate_output_path,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -828,30 +826,6 @@ def test_failed_save_keeps_the_test_summary(
     )
 
 
-# --- pytest-xdist (unsupported): eval tests are refused, everything else runs ---
-
-
-def test_a_process_xdist_did_not_start_is_no_worker(pytester: pytest.Pytester) -> None:
-    assert not _in_xdist_worker(pytester.parseconfig())
-
-
-def test_a_worker_is_recognized_by_its_worker_input(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = pytester.parseconfig()
-    monkeypatch.setattr(config, "workerinput", {}, raising=False)
-    assert _in_xdist_worker(config)
-
-
-def test_a_nested_session_on_a_worker_is_no_worker(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A worker's environment reaches every pytest session it starts. Only the
-    worker's own config carries `workerinput`, so only it is refused."""
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    assert not _in_xdist_worker(pytester.parseconfig())
-
-
 def test_the_plugin_is_registered_under_the_name_users_disable_it_by() -> None:
     """`-p no:evaltrack` is the documented way out, and the name it takes is
     the `pytest11` entry point rather than anything in this package. Renaming
@@ -861,128 +835,3 @@ def test_the_plugin_is_registered_under_the_name_users_disable_it_by() -> None:
         entry.name for entry in importlib.metadata.entry_points(group="pytest11")
     }
     assert "evaltrack" in registered, f"pytest11 entry points: {sorted(registered)}"
-
-
-def test_xdist_session_of_unmarked_tests_runs(pytester: pytest.Pytester) -> None:
-    """A distributed session with no eval tests runs untouched. The plugin
-    auto-loads on install, so anything else would break suites that never
-    asked for evaltrack."""
-    pytester.makepyfile(test_x="def test_a():\n    pass\n\ndef test_b():\n    pass\n")
-    result = run_pytest(pytester, "-n", "2")
-    result.assert_outcomes(passed=2)
-    assert result.ret == pytest.ExitCode.OK
-
-
-def test_xdist_session_survives_a_marker_typo_it_does_not_run(
-    pytester: pytest.Pytester,
-) -> None:
-    """A worker cannot report a bad marker, because raising from its collection
-    crashes the controller with an INTERNALERROR that names nothing. A
-    distributed session of ordinary tests keeps running even when an eval file
-    it deselects carries a typo."""
-    pytester.makepyfile(
-        test_plain="def test_a():\n    pass\n\ndef test_b():\n    pass\n",
-        test_evals="import pytest\n\n"
-        "@pytest.mark.evaltrack(score_barz={'quality': 0.8})\n"
-        "def test_typo():\n    pass\n",
-    )
-    result = run_pytest(pytester, "-n", "2", "-m", "not evaltrack")
-    result.assert_outcomes(passed=2)
-    assert result.ret == pytest.ExitCode.OK
-    assert "INTERNALERROR" not in result.stdout.str()
-
-
-def test_xdist_eval_tests_are_refused(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """A marked test on a worker fails before its body runs. Each worker would
-    otherwise record only its own share of the tests, and that partial run is
-    structurally valid, so it would be pushed and promoted like a complete
-    one."""
-    out = tmp_path / "run.json"
-    pytester.makepyfile(test_x=SENTINEL_TEST_SOURCE)
-    result = run_pytest(pytester, "-n", "2", f"--evaltrack-run-file={out}")
-    result.assert_outcomes(errors=2)
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-    assert "does not support pytest-xdist" in result.stdout.str()
-    assert "INTERNALERROR" not in result.stdout.str()
-    assert not (pytester.path / "SENTINEL").exists(), (
-        "the refusal must come before any eval body runs"
-    )
-    assert not out.exists()
-
-
-def test_xdist_does_not_verify_an_unreachable_repository(
-    pytester: pytest.Pytester,
-) -> None:
-    """A worker never saves, so it never checks the save target either. The
-    check raises a usage error, and raising one from a worker crashes the
-    controller with an INTERNALERROR that names nothing. The marked tests must
-    fail on the xdist refusal instead."""
-    pytester.makepyfile(test_x=EVAL_TEST_SOURCE)
-    result = run_pytest(
-        pytester, "-n", "2", "--evaltrack-repository=azure://nosuch/container"
-    )
-    assert "INTERNALERROR" not in result.stdout.str()
-    assert "does not support pytest-xdist" in result.stdout.str()
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-
-
-def test_xdist_refusal_spares_unmarked_tests_in_the_same_session(
-    pytester: pytest.Pytester,
-) -> None:
-    """Only the marked tests are refused. The rest of a mixed session keeps
-    its workers and its verdicts."""
-    pytester.makepyfile(
-        test_x=EVAL_TEST_SOURCE + "\ndef test_plain():\n    pass\n",
-    )
-    result = run_pytest(pytester, "-n", "2")
-    result.assert_outcomes(passed=1, errors=1)
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-
-
-def test_xdist_workers_save_nothing_to_a_repository(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """Without `--evaltrack-run-file` each worker would save its own separate
-    partial run to the repository. The refusal keeps every worker from
-    recording, so nothing is saved."""
-    repository_dir = tmp_path / "repository"
-    pytester.makepyfile(test_x=SENTINEL_TEST_SOURCE)
-    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={repository_dir}")
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-    assert "does not support pytest-xdist" in result.stdout.str()
-    assert not (pytester.path / "SENTINEL").exists(), (
-        "the refusal must come before any eval body runs"
-    )
-    assert not (repository_dir / "runs").exists()
-
-
-def test_xdist_run_named_by_transport_is_refused(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """`-n` is only the shorthand. A session that names its transports is
-    distributed just the same, and it never sets `numprocesses`."""
-    out = tmp_path / "run.json"
-    pytester.makepyfile(test_x=SENTINEL_TEST_SOURCE)
-    result = run_pytest(
-        pytester, "--dist", "load", "--tx", "2*popen", f"--evaltrack-run-file={out}"
-    )
-    result.assert_outcomes(errors=2)
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-    assert "does not support pytest-xdist" in result.stdout.str()
-    assert "INTERNALERROR" not in result.stdout.str()
-    assert not (pytester.path / "SENTINEL").exists(), (
-        "the refusal must come before any eval body runs"
-    )
-    assert not out.exists()
-
-
-def test_zero_workers_is_unaffected(pytester: pytest.Pytester, tmp_path: Path) -> None:
-    """`-n 0` asks xdist for no distribution, a common way to switch it off in a
-    shared config. No worker starts, so the session records as usual."""
-    out = tmp_path / "run.json"
-    pytester.makepyfile(test_x=EVAL_TEST_SOURCE)
-    result = run_pytest(pytester, "-n", "0", f"--evaltrack-run-file={out}")
-    result.assert_outcomes(passed=1)
-    assert find_nodeid(read_run(out), "test_records_eval")
