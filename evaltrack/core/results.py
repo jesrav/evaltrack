@@ -62,13 +62,13 @@ class EvaluatorResult(BaseModel):
             runner's, and never set directly.
         runner_bar: The bar the runner set, whether or not the marker's
             replaced it. None when the runner set none.
-        marker_bar: The bar the marker declared for this result, in
-            `score_bars` or as a rate in `evaluator_pass_rates`. None when it declared
-            none.
+        marker_bar: The bar the marker declared for this result in
+            `score_bars`. None when it declared none.
         reason: Human-readable explanation, or None.
         evaluator: Which evaluator produced the value, and how it was configured.
-        details: Runner-specific data about this result, stored as produced and
-            never interpreted.
+        details: Runner-specific data about this result, stored as produced.
+            Nothing here reaches the gate. `items`, a list of what the
+            evaluator judged, is the one shape shown as more than plain data.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, extra="allow")

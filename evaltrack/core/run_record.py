@@ -141,8 +141,6 @@ class MarkerSettings(BaseModel):
 
     Attributes:
         score_bars: Per-case score bars, keyed by score name.
-        evaluator_pass_rates: The share of an evaluator's assertions that must pass in
-            each case, keyed by evaluator name.
         repeats: Attempts each case needed, all of which must pass.
         flake_reruns: The marker's budget of extra rounds while a case was
             still unproven.
@@ -157,7 +155,6 @@ class MarkerSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="allow")
 
     score_bars: dict[str, FiniteFloat] = {}
-    evaluator_pass_rates: dict[str, FiniteFloat] = {}
     repeats: int = 1
     flake_reruns: int = 0
     reliability_target: float | None = None

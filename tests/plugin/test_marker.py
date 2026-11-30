@@ -283,22 +283,6 @@ _BAD_MARKER_KWARGS = [
         ["score_bars: ", "dictionary"],
         id="non-dict-score-bars",
     ),
-    # A rate of 0 passes a case in which every item failed.
-    pytest.param(
-        dict(evaluator_pass_rates={"RulesFound": 0}),
-        ["evaluator_pass_rates.RulesFound: ", "greater than 0"],
-        id="pass-rate-at-zero",
-    ),
-    pytest.param(
-        dict(evaluator_pass_rates={"RulesFound": 1.5}),
-        ["evaluator_pass_rates.RulesFound: ", "less than or equal to 1"],
-        id="pass-rate-above-one",
-    ),
-    pytest.param(
-        dict(evaluator_pass_rates={"RulesFound": True}),
-        ["evaluator_pass_rates.RulesFound: ", "valid number"],
-        id="bool-pass-rate",
-    ),
     # Every problem in one marker is reported, not only the first.
     pytest.param(
         dict(flake_reruns=-1, eval_version=3),
@@ -473,29 +457,6 @@ def test_nearer_score_bars_replace_the_outer_dict(
     assert test["marker"]["score_bars"] == {"safety": 0.1}, (
         "the nearer dict replaces the outer one whole, so a dropped bar stays dropped"
     )
-
-
-def test_nearer_evaluator_pass_rates_replace_the_outer_dict(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """A merge would keep the file's rate for an evaluator this test does not
-    run, and that rate is refused as unmatched."""
-    out = tmp_path / "run.json"
-    pytester.makepyfile(
-        test_x=_make_chained_marker_source(
-            "{}",
-            module_marker="pytest.mark.evaltrack("
-            "evaluator_pass_rates={'NotRunHere': 0.9})",
-            test_marker="@pytest.mark.evaltrack("
-            "evaluator_pass_rates={'_Evaluator': 0.5})",
-        )
-    )
-    result = run_pytest(pytester, f"--evaltrack-run-file={out}")
-    result.assert_outcomes(passed=1)
-
-    data = read_run(out)
-    test = data["tests"][find_nodeid(data, "test_scored")]
-    assert test["marker"]["evaluator_pass_rates"] == {"_Evaluator": 0.5}
 
 
 _PARAM_MARKER_SOURCE = make_eval_source(

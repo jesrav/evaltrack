@@ -75,16 +75,6 @@ filterwarnings = [
 A task can return any object, for example the result of an agent framework, so that the evaluators
 can check more than the answer. [Stored outputs](./outputs.md) says what evaltrack stores of it.
 
-#### An evaluator that judges a set of items
-
-A score of 0.93 over 42 expected items means that three went wrong, and the reader of the run wants
-to know which. Return one assertion per item, as a dict keyed by the item's name, and give the
-evaluator a rate in the marker's [`evaluator_pass_rates`](./marker.md#evaluator-pass-rates).
-evaltrack gates each case on the share that passed, and the dashboard shows the items as a table
-under that score.
-[`test_10_evaluator_pass_rates.py`](https://github.com/jesrav/evaltrack/blob/main/examples/test_10_evaluator_pass_rates.py)
-is a runnable example.
-
 ### DeepEval
 
 DeepEval's `evaluate()` scores a batch of test cases and returns the scores. It fails nothing, so

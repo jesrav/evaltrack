@@ -22,11 +22,6 @@ from evaltrack.core.gate import (
     raise_on_unknown_result_fields,
     raise_unless_every_result_gates,
 )
-from evaltrack.core.pass_rates import (
-    apply_pass_rates,
-    raise_on_cases_without_pass_rate_results,
-    raise_on_unmatched_pass_rates,
-)
 from evaltrack.core.recorder import EvalRecorder
 from evaltrack.core.repetition import (
     check_round_shape,
@@ -173,7 +168,6 @@ class MarkedTest:
     def _translate(self, result: Any) -> EvalRound:
         """Build an `EvalRound` from a runner's result, and apply the marker's
         bars. An `EvalRound` passes through."""
-        __tracebackhide__ = True
         eval_round = (
             result
             if isinstance(result, EvalRound)
@@ -183,14 +177,6 @@ class MarkedTest:
         # The only place that applies the marker's bars.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
         return apply_score_bars(eval_round, self.settings.score_bars)
-
-    def _fold_pass_rates(self, eval_round: EvalRound) -> EvalRound:
-        """Apply the marker's pass rates. The only place that does."""
-        __tracebackhide__ = True
-        rates = self.settings.evaluator_pass_rates
-        raise_on_unmatched_pass_rates(eval_round, rates)
-        raise_on_cases_without_pass_rate_results(eval_round, rates)
-        return apply_pass_rates(eval_round, rates)
 
     def _add(
         self,
@@ -229,16 +215,7 @@ class MarkedTest:
             repeats=self.settings.repeats,
             flake_reruns=self.settings.flake_reruns,
         )
-        # A round the rates refuse is recorded as the runner gave it, so it is
-        # still inspectable, and its crash report comes before the refusal.
-        refusal: EvalDefinitionError | None = None
-        try:
-            eval_round = self._fold_pass_rates(eval_round)
-        except EvalDefinitionError as exc:
-            refusal = exc
         self._add(eval_round, continuing=continuing)
-        if refusal is not None:
-            raise refusal
         # After the record, so a round the gate refuses is still inspectable,
         # and after the crash report, which is the root cause when both apply.
         raise_unless_every_result_gates(eval_round, self.nodeid)

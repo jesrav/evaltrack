@@ -60,8 +60,6 @@ read one shape in it, `items`: a list of objects, one per thing the evaluator ju
 
 The table puts the items that are not `ok` first and counts the items of each status. If one entry
 of `items` has no `status` string, the whole list is shown as plain JSON, like any other details.
-The marker's [`evaluator_pass_rates`](./marker.md#evaluator-pass-rates) records an evaluator's
-assertions in this shape.
 
 ---
 
