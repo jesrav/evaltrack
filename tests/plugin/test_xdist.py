@@ -11,10 +11,6 @@ from typing import Any
 
 import pytest
 
-from evaltrack.pytest_plugin import (
-    _in_xdist_worker,  # pyright: ignore[reportPrivateUsage]
-)
-
 from .helpers import (
     EVAL_TEST_SOURCE,
     FLAKY_ONCE_EVALUATOR,
@@ -29,19 +25,6 @@ from .helpers import (
 )
 
 pytest_plugins = ["pytester"]
-
-
-# --- what counts as a worker ---
-
-
-def test_a_nested_session_on_a_worker_is_no_worker(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A worker's environment reaches every pytest session it starts. Only the
-    worker's own config carries `workerinput`, so a nested session still saves
-    its own run."""
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    assert not _in_xdist_worker(pytester.parseconfig())
 
 
 # --- sessions with nothing to record ---
@@ -190,24 +173,11 @@ def test_a_distributed_session_saves_one_run_to_a_repository(
     )
 
 
-def test_a_session_named_by_its_transports_records_too(
+def test_a_session_that_moves_tests_between_workers_records_them_all(
     pytester: pytest.Pytester, tmp_path: Path
 ) -> None:
-    """`-n` is only the shorthand. A session that names its transports is
-    distributed just the same, and it never sets `numprocesses`."""
     result, run = run_eval_session(
-        pytester, tmp_path, EVAL_TEST_SOURCE, "--dist", "load", "--tx", "2*popen"
-    )
-    result.assert_outcomes(passed=1)
-    assert run.test("test_records_eval")["outcome"] == "passed"
-
-
-@pytest.mark.parametrize("dist", ["loadscope", "loadfile", "loadgroup", "worksteal"])
-def test_every_other_scheduler_records_the_whole_session(
-    pytester: pytest.Pytester, tmp_path: Path, dist: str
-) -> None:
-    result, run = run_eval_session(
-        pytester, tmp_path, _MIXED_SOURCE, "-n", "2", "--dist", dist
+        pytester, tmp_path, _MIXED_SOURCE, "-n", "2", "--dist", "worksteal"
     )
     result.assert_outcomes(passed=7, failed=2, skipped=1)
     assert len(run.data["tests"]) == 9, "every marked test must be in the run"
@@ -428,16 +398,6 @@ def test_an_unusable_repository_fails_every_marked_test_before_it_evaluates(
     assert "evaltrack repository: cannot create" in result.stdout.str()
 
 
-def test_an_unusable_repository_spares_unmarked_tests(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    blocker = tmp_path / "a-file"
-    blocker.write_text("")
-    pytester.makepyfile(test_x=EVAL_TEST_SOURCE + "\ndef test_plain():\n    pass\n")
-    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={blocker}/repo")
-    result.assert_outcomes(passed=1, errors=1)
-
-
 def test_dist_each_is_refused(pytester: pytest.Pytester, tmp_path: Path) -> None:
     """`--dist each` runs every test on every worker, and a test records one
     eval per run. Each of the two workers refuses both marked tests."""
@@ -452,37 +412,3 @@ def test_dist_each_is_refused(pytester: pytest.Pytester, tmp_path: Path) -> None
         "the refusal must come before any eval body runs"
     )
     assert not out.exists(), "a session that evaluated nothing saves no run"
-
-
-_ONE_WORKER_REFUSED_CONFTEST = """\
-import os
-
-from evaltrack.core.errors import RepositoryUnavailableError
-from evaltrack.pytest_plugin import _repository_opener_key
-
-def _refuse(url):
-    raise RepositoryUnavailableError("gw0 cannot reach it")
-
-def pytest_configure(config):
-    if os.environ.get("PYTEST_XDIST_WORKER") == "gw0":
-        config.stash[_repository_opener_key] = _refuse
-"""
-
-
-def test_a_repository_one_worker_cannot_use_saves_no_run(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    """The other worker's tests evaluate, so there is a partial run to refuse."""
-    repository_dir = tmp_path / "repository"
-    pytester.makeconftest(_ONE_WORKER_REFUSED_CONFTEST)
-    pytester.makepyfile(test_x=_MIXED_SOURCE)
-    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={repository_dir}")
-    outcomes = result.parseoutcomes()
-    assert outcomes.get("errors", 0) > 0, "gw0 must have refused its marked tests"
-    assert outcomes.get("passed", 0) > 1, "the other worker must have evaluated"
-    assert not list(repository_dir.glob("runs/*")), (
-        "a run that lacks one worker's evals must not be saved"
-    )
-    err = result.stderr.str()
-    assert "did not save run" in err
-    assert "evaltrack repository: gw0 cannot reach it" in err

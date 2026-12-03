@@ -687,23 +687,6 @@ def test_a_test_received_again_replaces_the_earlier_one() -> None:
     assert rec.has_failures, "a received failure is a failure of this run"
 
 
-def test_a_received_test_takes_a_new_outcome() -> None:
-    rec = EvalRecorder()
-    rec.add_recorded_test("t.py::test_a", _build_elsewhere("t.py::test_a"))
-    rec.set_test_outcome("t.py::test_a", "errored")
-    assert rec.get_test_outcome("t.py::test_a") == "errored"
-    assert rec.to_run_record().tests["t.py::test_a"].outcome == "errored"
-
-
-def test_received_large_outputs_join_the_recorders_own() -> None:
-    rec = EvalRecorder()
-    large = LargeOutput("t.py::test_a", "c", 999_999)
-    rec.add_recorded_test(
-        "t.py::test_a", _build_elsewhere("t.py::test_a"), large_outputs=[large]
-    )
-    assert rec.large_outputs == [large]
-
-
 def test_a_test_received_again_replaces_its_large_outputs() -> None:
     rec = EvalRecorder()
     other = LargeOutput("t.py::test_b", "c", 999_999)

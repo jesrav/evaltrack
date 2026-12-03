@@ -161,17 +161,10 @@ class EvalRecorder:
 
     def set_test_outcome(self, nodeid: str, outcome: TestOutcome) -> None:
         """Record a test's pytest outcome, the authoritative pass/fail for the test."""
-        received = self._received.get(nodeid)
-        if received is not None:
-            self._received[nodeid] = received.model_copy(update={"outcome": outcome})
-            return
         self._get_accumulator(nodeid).outcome = outcome
 
     def get_test_outcome(self, nodeid: str) -> TestOutcome | None:
         """The outcome recorded so far, or None while the test has none."""
-        received = self._received.get(nodeid)
-        if received is not None:
-            return received.outcome
         rec = self._accumulators.get(nodeid)
         return rec.outcome if rec is not None else None
 
@@ -184,17 +177,14 @@ class EvalRecorder:
             self._get_accumulator(nodeid).docstring = docstring
 
     def build_recorded_test(self, nodeid: str) -> RecordedTest:
-        """The `RecordedTest` for one test, from what is recorded so far. It is
-        what `to_run_record` stores for that test. A test the recorder has not
-        seen gives one with no cases and no outcome.
+        """The `RecordedTest` for one test, from what this recorder has recorded
+        of it so far. A test it has not seen gives one with no cases and no
+        outcome.
 
         This is for a session that several recorders share, where only one of
         them saves the run. Each of the others builds its tests one at a time,
         and the saving one takes them with `add_recorded_test`.
         """
-        received = self._received.get(nodeid)
-        if received is not None:
-            return received
         return self._build_from_accumulator(
             self._accumulators.get(nodeid, _TestAccumulator())
         )
