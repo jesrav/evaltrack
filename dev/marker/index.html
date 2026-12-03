@@ -520,6 +520,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-in-parallel" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Running in parallel
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#without-the-marker" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1064,6 +1075,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-in-parallel" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Running in parallel
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#without-the-marker" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1141,6 +1163,10 @@ strict xpass as a genuine failure.</p>
 kwarg takes its value from the closest marker that sets it, and <code>score_bars</code> is <strong>replaced whole</strong>
 rather than merged key by key. That is what lets a test drop a bar its file declared, which it has
 to do when its dataset produces other scores.</p>
+<h2 id="running-in-parallel">Running in parallel<a class="headerlink" href="#running-in-parallel" title="Permanent link">&para;</a></h2>
+<p>Marked tests run under <a href="https://github.com/pytest-dev/pytest-xdist">pytest-xdist</a>. A distributed session (<code>pytest -n 4</code>) records one run with
+the same tests, in the same order, as an undistributed one. <code>--dist each</code> is refused on marked
+tests, since it runs every test on every worker and a test records one eval per run.</p>
 <h2 id="without-the-marker">Without the marker<a class="headerlink" href="#without-the-marker" title="Permanent link">&para;</a></h2>
 <p>Your runner behaves exactly as it does on its own, the test gates whatever it asserts itself, and
 nothing is recorded.</p>

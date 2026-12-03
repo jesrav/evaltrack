@@ -1323,8 +1323,6 @@ evaltrack<span class="w"> </span>report<span class="w"> </span>--ref<span class=
 <li><strong>Push even when an eval failed.</strong> The run is written when the pytest session finishes, whatever
   the verdicts, so guard the push on the file existing rather than on the test step passing. The run
   you most need in the dashboard is the one that caught a regression.</li>
-<li><strong>Do not run the eval step under <a href="https://github.com/pytest-dev/pytest-xdist">pytest-xdist</a></strong> (<code>-n</code>). evaltrack does not support it and fails
-  every marked test.</li>
 <li><strong>Override the git context</strong>, as above, or the run records no commit. See
   <a href=".././configuration/#environment-variables">Configuration › Environment variables</a>.</li>
 </ul>
