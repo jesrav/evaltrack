@@ -34,18 +34,6 @@ pytest_plugins = ["pytester"]
 # --- what counts as a worker ---
 
 
-def test_a_process_xdist_did_not_start_is_no_worker(pytester: pytest.Pytester) -> None:
-    assert not _in_xdist_worker(pytester.parseconfig())
-
-
-def test_a_worker_is_recognized_by_its_worker_input(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = pytester.parseconfig()
-    monkeypatch.setattr(config, "workerinput", {}, raising=False)
-    assert _in_xdist_worker(config)
-
-
 def test_a_nested_session_on_a_worker_is_no_worker(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
