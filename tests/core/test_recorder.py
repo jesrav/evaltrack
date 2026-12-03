@@ -672,7 +672,7 @@ def test_a_received_test_is_stored_as_it_was_built() -> None:
     rec = EvalRecorder()
     rec.add_recorded_test("t.py::test_a", built)
     assert rec.to_run_record().tests == {"t.py::test_a": built}
-    assert rec.has_rounds
+    assert rec.has_rounds, "a received test that evaluated is a run to save"
 
 
 def test_a_test_received_again_replaces_the_earlier_one() -> None:
@@ -684,7 +684,7 @@ def test_a_test_received_again_replaces_the_earlier_one() -> None:
     final = _build_elsewhere("t.py::test_a", outcome="failed")
     rec.add_recorded_test("t.py::test_a", final)
     assert rec.to_run_record().tests["t.py::test_a"] == final
-    assert rec.has_failures
+    assert rec.has_failures, "a received failure is a failure of this run"
 
 
 def test_a_received_test_takes_a_new_outcome() -> None:
