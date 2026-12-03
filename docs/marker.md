@@ -64,6 +64,12 @@ kwarg takes its value from the closest marker that sets it, and `score_bars` is 
 rather than merged key by key. That is what lets a test drop a bar its file declared, which it has
 to do when its dataset produces other scores.
 
+## Running in parallel
+
+Marked tests run under [pytest-xdist]. A distributed session (`pytest -n 4`) records one run with
+the same tests, in the same order, as an undistributed one. `--dist each` is refused on marked
+tests, since it runs every test on every worker and a test records one eval per run.
+
 ## Without the marker
 
 Your runner behaves exactly as it does on its own, the test gates whatever it asserts itself, and
@@ -75,5 +81,6 @@ nothing is recorded.
 [CI/CD](./ci-cd.md)
 
 [configuration reference]: ./configuration.md#marker-keyword-arguments
+[pytest-xdist]: https://github.com/pytest-dev/pytest-xdist
 [xfail]:
   https://docs.pytest.org/en/stable/how-to/skipping.html#xfail-mark-test-functions-as-expected-to-fail

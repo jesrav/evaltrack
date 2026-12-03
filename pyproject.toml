@@ -139,7 +139,7 @@ dev = [
     # The suite runs the DeepEval translator against a real, offline eval.
     "deepeval>=4.2",
     "pre-commit",
-    # Only for testing that eval tests are refused under pytest-xdist.
+    # Only for testing how eval tests record under pytest-xdist.
     "pytest-xdist>=3.8.0",
     # Only for testing how a whole-test rerun plugin is met.
     "pytest-rerunfailures>=14.0",

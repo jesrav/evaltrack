@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Support for pytest-xdist. A distributed session (`pytest -n 4`) records one run that holds every
+  worker's tests, where it used to fail every marked test. `--dist each` is still refused. See
+  [The evaltrack marker › Running in parallel](https://evaltrack.jesravnbol.dk/latest/marker/#running-in-parallel).
+
 ## [0.5.0] - 2026-10-25
 
 ### Added

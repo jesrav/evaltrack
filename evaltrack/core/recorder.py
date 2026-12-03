@@ -1,6 +1,7 @@
 """Records each test's rounds during a pytest session and produces a
 `RunRecord`. The run's id is a ULID assigned at construction."""
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -69,7 +70,8 @@ def _second_eval_error(nodeid: str) -> EvalDefinitionError:
 
 
 class EvalRecorder:
-    """Records the rounds of every eval in one session.
+    """Records the rounds of every eval in one session. It can also hold tests
+    that another recorder built, which become part of the same run.
 
     Args:
         context: Run metadata. Only `to_run_record` reads it, so it can be
@@ -92,23 +94,34 @@ class EvalRecorder:
         self.created_at: datetime = created_at or datetime.now(UTC)
         self.context: RunContext = context or RunContext()
         self.large_output_bytes: int = large_output_bytes
-        self.tests: dict[str, _TestAccumulator] = {}
         self.large_outputs: list[LargeOutput] = []
+        # The run is the union of two stores. `_accumulators` holds the tests this
+        # recorder records itself, as rounds. `_received` holds the tests that
+        # arrived already built. A test in both is stored as received.
+        self._accumulators: dict[str, _TestAccumulator] = {}
+        self._received: dict[str, RecordedTest] = {}
+        # Only reorders the stored tests. It never drops one.
+        self._test_order: dict[str, int] | None = None
 
-    def _get_recorded_test(self, nodeid: str) -> _TestAccumulator:
-        return self.tests.setdefault(nodeid, _TestAccumulator())
+    def _get_accumulator(self, nodeid: str) -> _TestAccumulator:
+        return self._accumulators.setdefault(nodeid, _TestAccumulator())
 
     @property
     def has_rounds(self) -> bool:
-        return any(rec.rounds for rec in self.tests.values())
+        # A received test has a marker exactly when it recorded a round.
+        return any(rec.rounds for rec in self._accumulators.values()) or any(
+            test.marker is not None for test in self._received.values()
+        )
 
     @property
     def has_failures(self) -> bool:
-        return any(rec.outcome in FAILING_OUTCOMES for rec in self.tests.values())
+        outcomes = [rec.outcome for rec in self._accumulators.values()]
+        outcomes += [test.outcome for test in self._received.values()]
+        return any(outcome in FAILING_OUTCOMES for outcome in outcomes)
 
     def has_evaluated(self, nodeid: str) -> bool:
         """Whether the test recorded a top-level eval."""
-        rec = self.tests.get(nodeid)
+        rec = self._accumulators.get(nodeid)
         return rec is not None and bool(rec.rounds)
 
     def add_round(
@@ -129,7 +142,7 @@ class EvalRecorder:
             EvalDefinitionError: when the test has already started an eval and this
                 is not another round of it. A test records one eval.
         """
-        rec = self._get_recorded_test(nodeid)
+        rec = self._get_accumulator(nodeid)
         if not continuing and rec.rounds:
             raise _second_eval_error(nodeid)
         rec.rounds.append(eval_round)
@@ -148,27 +161,70 @@ class EvalRecorder:
 
     def set_test_outcome(self, nodeid: str, outcome: TestOutcome) -> None:
         """Record a test's pytest outcome, the authoritative pass/fail for the test."""
-        self._get_recorded_test(nodeid).outcome = outcome
+        self._get_accumulator(nodeid).outcome = outcome
 
     def get_test_outcome(self, nodeid: str) -> TestOutcome | None:
         """The outcome recorded so far, or None while the test has none."""
-        rec = self.tests.get(nodeid)
+        rec = self._accumulators.get(nodeid)
         return rec.outcome if rec is not None else None
 
     def set_test_file(self, nodeid: str, test_file: str | None) -> None:
-        self._get_recorded_test(nodeid).test_file = test_file
+        self._get_accumulator(nodeid).test_file = test_file
 
     def set_test_docstring(self, nodeid: str, docstring: str | None) -> None:
         """Record the test's docstring. An empty one is ignored."""
         if docstring:
-            self._get_recorded_test(nodeid).docstring = docstring
+            self._get_accumulator(nodeid).docstring = docstring
+
+    def build_recorded_test(self, nodeid: str) -> RecordedTest:
+        """The `RecordedTest` for one test, from what this recorder has recorded
+        of it so far. A test it has not seen gives one with no cases and no
+        outcome.
+
+        This is for a session that several recorders share, where only one of
+        them saves the run. Each of the others builds its tests one at a time,
+        and the saving one takes them with `add_recorded_test`.
+        """
+        return self._build_from_accumulator(
+            self._accumulators.get(nodeid, _TestAccumulator())
+        )
+
+    def add_recorded_test(
+        self,
+        nodeid: str,
+        recorded: RecordedTest,
+        *,
+        large_outputs: Iterable[LargeOutput] = (),
+    ) -> None:
+        """Add a test that another recorder built to this run. A test added again
+        replaces the earlier one, its large outputs included.
+
+        Args:
+            large_outputs: The test's entries for `large_outputs`.
+        """
+        self._received[nodeid] = recorded
+        kept = [large for large in self.large_outputs if large.nodeid != nodeid]
+        self.large_outputs = [*kept, *large_outputs]
+
+    def set_test_order(self, nodeids: Sequence[str]) -> None:
+        """Store the run's tests in this order instead of the order they were
+        recorded in. A test not named here sorts last."""
+        self._test_order = {nodeid: rank for rank, nodeid in enumerate(nodeids)}
 
     def to_run_record(self) -> RunRecord:
         """Build the recorded state into a `RunRecord`, with each test's rounds merged
         into multi-attempt cases."""
         tests = {
-            nodeid: self._build_recorded_test(rec) for nodeid, rec in self.tests.items()
+            nodeid: self._build_from_accumulator(rec)
+            for nodeid, rec in self._accumulators.items()
         }
+        tests.update(self._received)
+        if self._test_order is not None:
+            order = self._test_order
+            # The sort is stable, so unnamed tests keep their recorded order.
+            tests = dict(
+                sorted(tests.items(), key=lambda kv: order.get(kv[0], len(order)))
+            )
         return RunRecord(
             run_schema_version=RUN_SCHEMA_VERSION,
             id=self.id,
@@ -180,7 +236,7 @@ class EvalRecorder:
             tests=tests,
         )
 
-    def _build_recorded_test(self, rec: _TestAccumulator) -> RecordedTest:
+    def _build_from_accumulator(self, rec: _TestAccumulator) -> RecordedTest:
         """Details come from the first round. Round-level failures come from every
         round, since a rerun is another attempt at the same eval and each round
         failed for its own reason."""

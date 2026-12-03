@@ -126,8 +126,6 @@ That is the whole integration. What the job around it has to get right:
 - **Push even when an eval failed.** The run is written when the pytest session finishes, whatever
   the verdicts, so guard the push on the file existing rather than on the test step passing. The run
   you most need in the dashboard is the one that caught a regression.
-- **Do not run the eval step under [pytest-xdist]** (`-n`). evaltrack does not support it and fails
-  every marked test.
 - **Override the git context**, as above, or the run records no commit. See
   [Configuration › Environment variables](./configuration.md#environment-variables).
 
@@ -389,5 +387,4 @@ biases the [tracked pass-rate][cross-run reliability] upward.
 [pr pipeline]: #pr-pipeline
 [repositories › azure blob storage]: ./repositories.md#azure-blob-storage
 [repositories › amazon s3]: ./repositories.md#amazon-s3
-[pytest-xdist]: https://github.com/pytest-dev/pytest-xdist
 [cross-run reliability]: ./flakiness.md#cross-run-reliability

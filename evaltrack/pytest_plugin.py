@@ -2,6 +2,10 @@
 
 A marked test that records no eval fails. At session end the run is saved to a
 repository, or written as JSON with `--evaltrack-run-file`.
+
+Under pytest-xdist each worker records the tests it runs and sends every one to
+the controller on the test's own reports. Only the controller saves, so a
+distributed session still makes one run.
 """
 
 import dataclasses
@@ -9,7 +13,7 @@ import inspect
 import os
 import sys
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Annotated, Any
@@ -32,7 +36,13 @@ from evaltrack.context import detect
 from evaltrack.core.errors import RepositoryUnavailableError
 from evaltrack.core.recorder import EvalRecorder, LargeOutput
 from evaltrack.core.run_context import RunContext
-from evaltrack.core.run_record import MarkerSettings, dump_run_json
+from evaltrack.core.run_record import (
+    MarkerSettings,
+    RecordedTest,
+    dump_plain,
+    dump_plain_json,
+    dump_run_json,
+)
 from evaltrack.marked_test import MarkedTest, bind_marked_test
 from evaltrack.repositories import open_repository
 
@@ -59,6 +69,8 @@ class _SessionState:
     output_file: str | None
     repository_url: str | None
     failed_run_id: str | None = None
+    # Set on a worker, which cannot abort the session with a usage error.
+    repository_problem: str | None = None
 
 
 _state_key: pytest.StashKey[_SessionState] = pytest.StashKey()
@@ -147,11 +159,16 @@ def pytest_configure(config: pytest.Config) -> None:
             evaltrack_config, override=cli_repository, start=Path(config.rootpath)
         )
     )
-    config.stash[_state_key] = _SessionState(
+    state = _SessionState(
         recorder=recorder,
         output_file=output_file,
         repository_url=repository_url,
     )
+    config.stash[_state_key] = state
+    if not _in_xdist_worker(config):
+        config.pluginmanager.register(
+            _WorkerResults(recorder), "evaltrack-worker-results"
+        )
 
 
 # --- the marker ---
@@ -226,85 +243,116 @@ def _describe_marker_problems(exc: ValidationError) -> str:
 # --- collection ---
 
 
-def _verify_repository(config: pytest.Config) -> None:
-    """Fail before any test runs when the repository cannot take the run."""
+def _find_repository_problem(config: pytest.Config) -> str | None:
+    """Why the repository cannot take the run, or None when it can."""
     url = config.stash[_state_key].repository_url
     if url is None:
-        return
+        return None
     try:
         repository = open_repository(url)
         repository.verify_available()
         repository.verify_writable()
     except (ValueError, ImportError, RepositoryUnavailableError) as exc:
-        raise pytest.UsageError(f"evaltrack repository: {exc}") from exc
+        return f"evaltrack repository: {exc}"
+    return None
+
+
+def _find_marker_problem(item: pytest.Item) -> str | None:
+    """What is wrong with the item's merged marker chain, or None. The merge
+    keeps every marker's kwargs, so a typo in a shadowed module-level marker is
+    still found."""
+    markers = list(item.iter_markers("evaltrack"))
+    if any(marker.args for marker in markers):
+        return (
+            f"{item.nodeid}: @pytest.mark.evaltrack takes no positional "
+            "arguments, only keywords"
+        )
+    if not markers:
+        return None
+    try:
+        MarkerKwargs(**_resolve_marker_kwargs(item))
+    except ValidationError as exc:
+        return (
+            f"{item.nodeid}: invalid @pytest.mark.evaltrack marker: "
+            f"{_describe_marker_problems(exc)}"
+        )
+    return None
+
+
+_nodeid_key: pytest.StashKey[str] = pytest.StashKey()
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    item.stash[_nodeid_key] = item.nodeid
+
+
+def _recorded_nodeid(item: pytest.Item) -> str:
+    """The nodeid a test is recorded under, which is the one it was collected
+    with. xdist's `loadgroup` renames a grouped test on a worker, and a test
+    must be stored under one name however the session is distributed."""
+    return item.stash.get(_nodeid_key, item.nodeid)
 
 
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
-    """Check the merged marker chain of every marked test, deselected tests
-    included, before any test runs. The merge keeps every marker's kwargs, so the
-    check still reports a typo in a shadowed module-level marker."""
+    """Check the marker of every marked test, deselected tests included, before
+    any test runs."""
     if _in_xdist_worker(config):
         # A usage error raised here would crash the controller with an
-        # INTERNALERROR naming nothing. Every marked test is refused at setup
-        # under xdist anyway, so a worker has nothing to check.
+        # INTERNALERROR naming nothing. A worker checks each test at its setup
+        # instead.
         return
     for item in items:
-        markers = list(item.iter_markers("evaltrack"))
-        for marker in markers:
-            if marker.args:
-                raise pytest.UsageError(
-                    f"{item.nodeid}: @pytest.mark.evaltrack takes no positional "
-                    "arguments, only keywords"
-                )
-        if not markers:
-            continue
-        try:
-            MarkerKwargs(**_resolve_marker_kwargs(item))
-        except ValidationError as exc:
-            raise pytest.UsageError(
-                f"{item.nodeid}: invalid @pytest.mark.evaltrack marker: "
-                f"{_describe_marker_problems(exc)}"
-            ) from exc
+        problem = _find_marker_problem(item)
+        if problem is not None:
+            raise pytest.UsageError(problem)
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
     """Check the repository once the final selection is known. A session with no
     marked tests does not contact it."""
-    if session.config.getoption("collectonly"):
+    config = session.config
+    if config.getoption("collectonly"):
         return
-    if _in_xdist_worker(session.config):
-        # A usage error raised here would crash the controller with an
-        # INTERNALERROR naming nothing. No worker saves anyway, since every
-        # marked test is refused before it evaluates.
+    marked = [item for item in session.items if item.get_closest_marker("evaltrack")]
+    if not marked:
         return
-    if any(item.get_closest_marker("evaltrack") for item in session.items):
-        _verify_repository(session.config)
+    if _in_xdist_worker(config):
+        workeroutput: dict[str, Any] = config.workeroutput  # pyright: ignore[reportAttributeAccessIssue]
+        workeroutput[_MARKED_TESTS_KEY] = {
+            item.nodeid: _recorded_nodeid(item) for item in marked
+        }
+    problem = _find_repository_problem(config)
+    if problem is None:
+        return
+    if _in_xdist_worker(config):
+        # The controller collects no items, so it cannot make this check
+        # itself. Every marked test fails at its setup instead.
+        config.stash[_state_key].repository_problem = problem
+        return
+    raise pytest.UsageError(problem)
 
 
 # --- one test ---
 
 
-_XDIST_REFUSAL = (
-    "evaltrack does not support pytest-xdist: each worker records its own "
-    "partial run, so the saved run would silently drop the tests the other "
-    "workers ran. Run the marked tests in a session of their own, without "
-    "-n or --dist (for example `pytest -m evaltrack`), and exclude them from "
-    'the distributed one with `-m "not evaltrack"`.'
-)
-
-
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Fail, not skip, a marked test on a pytest-xdist worker.
-
-    Per test, because an exception from a worker's collection crashes the controller.
-    """
+    """On a pytest-xdist worker, fail a marked test for what would have ended an
+    undistributed session before its first test."""
     if item.get_closest_marker("evaltrack") is None:
         return
-    if not _in_xdist_worker(item.config):
+    config = item.config
+    if not _in_xdist_worker(config):
         return
-    pytest.fail(_XDIST_REFUSAL, pytrace=False)
+    workerinput: dict[str, Any] = getattr(config, "workerinput", {})
+    problem = (
+        (_DIST_EACH_REFUSAL if workerinput.get(_DIST_EACH_KEY) else None)
+        or _find_marker_problem(item)
+        or config.stash[_state_key].repository_problem
+    )
+    if problem is not None:
+        pytest.fail(problem, pytrace=False)
 
 
 @pytest.fixture(autouse=True)
@@ -324,7 +372,7 @@ def _evaltrack_context(  # pyright: ignore[reportUnusedFunction]
 
     kwargs = MarkerKwargs(**_resolve_marker_kwargs(node))
     marked_test = MarkedTest(
-        node.nodeid,
+        _recorded_nodeid(node),
         recorder=recorder,
         settings=MarkerSettings(
             score_bars=kwargs.score_bars,
@@ -365,12 +413,25 @@ def pytest_runtest_makereport(
     report = yield
     if item.get_closest_marker("evaltrack") is None:
         return report
+    _record_outcome(item, call=call, report=report)
+    if _in_xdist_worker(item.config):
+        _attach_recorded_test(report, item=item)
+    return report
+
+
+def _test_file_of(nodeid: str) -> str:
+    return nodeid.split("::", 1)[0]
+
+
+def _record_outcome(
+    item: pytest.Item, *, call: pytest.CallInfo[None], report: pytest.TestReport
+) -> None:
     recorder = item.config.stash[_state_key].recorder
 
     # The nodeid keys the recorder, so two same-named tests in different
     # modules do not collide.
-    nodeid = item.nodeid
-    recorder.set_test_file(nodeid, nodeid.split("::", 1)[0])
+    nodeid = _recorded_nodeid(item)
+    recorder.set_test_file(nodeid, _test_file_of(nodeid))
     test_fn = getattr(item, "obj", None)
     if test_fn is not None:
         recorder.set_test_docstring(nodeid, inspect.getdoc(test_fn))
@@ -381,17 +442,17 @@ def pytest_runtest_makereport(
             recorder.set_test_outcome(nodeid, "skipped")
         elif report.failed:
             recorder.set_test_outcome(nodeid, "errored")
-        return report
+        return
 
     if call.when == "teardown":
         # Only a pass is changed: any other outcome came from the test itself,
         # so a failing teardown must not overwrite it.
         if report.failed and recorder.get_test_outcome(nodeid) == "passed":
             recorder.set_test_outcome(nodeid, "errored")
-        return report
+        return
 
     if call.when != "call":
-        return report
+        return
 
     # pytest files an xfailed test under `skipped` and a non-strict xpass under
     # `passed`. A strict xpass has no `wasxfail` and falls through to `failed`.
@@ -415,7 +476,161 @@ def pytest_runtest_makereport(
         recorder.set_test_outcome(nodeid, "errored")
     else:
         recorder.set_test_outcome(nodeid, "failed")
-    return report
+
+
+# --- pytest-xdist: from the worker that ran a test to the controller ---
+
+# The report attribute a worker's recorded test travels on. pytest serializes a
+# report's extra attributes along with it, so no channel of its own is needed.
+_RECORDED_TEST_ATTR = "evaltrack_recorded_test"
+
+# xdist resets `dist` on a worker's config, so the controller passes it on.
+_DIST_EACH_KEY = "evaltrack_dist_each"
+
+# Where a worker's output names its marked tests: the nodeid each is recorded
+# under, by the nodeid xdist reports it with.
+_MARKED_TESTS_KEY = "evaltrack_marked_tests"
+
+_DIST_EACH_REFUSAL = (
+    "evaltrack does not support `--dist each`: every worker runs every test, "
+    "and a test records one eval per run. Use another --dist mode, or run the "
+    "marked tests in a session of their own."
+)
+
+
+class _WorkerRecordedTest(BaseModel):
+    """One test as its worker recorded it."""
+
+    nodeid: str
+    test: RecordedTest
+    large_outputs: list[LargeOutput] = []
+
+
+def _encode(sent: _WorkerRecordedTest) -> str:
+    return dump_plain_json(dump_plain(sent)).decode()
+
+
+def _attach_recorded_test(report: pytest.TestReport, *, item: pytest.Item) -> None:
+    """Put the test, as recorded so far, on its setup and teardown reports.
+
+    The setup report tells the controller the test is marked before its body
+    runs, so that a worker crash mid-test still leaves the test in the run. The
+    teardown report carries the final record. The call report carries none,
+    since the record would cross the wire twice.
+    """
+    if report.when == "call":
+        return
+    recorder = item.config.stash[_state_key].recorder
+    nodeid = _recorded_nodeid(item)
+    final = report.when == "teardown"
+    sent = _WorkerRecordedTest(
+        nodeid=nodeid,
+        test=recorder.build_recorded_test(nodeid),
+        large_outputs=[
+            large for large in recorder.large_outputs if large.nodeid == nodeid
+        ]
+        if final
+        else [],
+    )
+    try:
+        encoded = _encode(sent)
+    except Exception as exc:
+        # An exception here would end the worker's session. The test fails
+        # instead, and the run stores it without what could not be dumped.
+        stand_in = RecordedTest(
+            outcome="errored",
+            docstring=sent.test.docstring,
+            test_file=sent.test.test_file,
+        )
+        encoded = _encode(
+            sent.model_copy(update={"test": stand_in, "large_outputs": []})
+        )
+        report.outcome = "failed"
+        report.longrepr = (
+            f"evaltrack: could not serialize what {nodeid} recorded, so the run "
+            "stores the test as errored, with no cases. "
+            f"{type(exc).__name__}: {exc}"
+        )
+    setattr(report, _RECORDED_TEST_ATTR, encoded)
+
+
+class _WorkerResults:
+    """Collects into the session's recorder what pytest-xdist workers recorded.
+    Registered on every session that is not itself a worker, and idle in one
+    that distributes nothing."""
+
+    def __init__(self, recorder: EvalRecorder) -> None:
+        self._recorder = recorder
+        self._collected: Sequence[str] = ()
+        # All three are keyed by the nodeid xdist reports a test with.
+        # `_reported` holds the latest record of each test a report arrived
+        # for. `_marked` holds the nodeid every marked test is recorded under,
+        # once some worker has finished.
+        self._reported: dict[str, _WorkerRecordedTest] = {}
+        self._marked: dict[str, str] = {}
+        self._crashed: list[str] = []
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(
+        self, node: object, ids: Sequence[str]
+    ) -> None:
+        # Every worker collects the same tests, so the first answer is enough.
+        if not self._collected:
+            self._collected = ids
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_configure_node(self, node: Any) -> None:
+        node.workerinput[_DIST_EACH_KEY] = node.config.getoption("dist") == "each"
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node: Any, error: object) -> None:
+        # A worker that died sends no output.
+        workeroutput: dict[str, Any] = getattr(node, "workeroutput", {})
+        self._marked.update(workeroutput.get(_MARKED_TESTS_KEY, {}))
+
+    # First, so that no other plugin sees the record on the report.
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        encoded = getattr(report, _RECORDED_TEST_ATTR, None)
+        if encoded is not None:
+            # pytest keeps every report until the session ends.
+            delattr(report, _RECORDED_TEST_ATTR)
+            sent = _WorkerRecordedTest.model_validate_json(encoded)
+            self._recorder.add_recorded_test(
+                sent.nodeid, sent.test, large_outputs=sent.large_outputs
+            )
+            self._reported[report.nodeid] = sent
+            return
+        # xdist reports a test whose worker died under a phase of its own,
+        # in place of the reports the worker never sent.
+        if report.failed and report.when not in ("setup", "call", "teardown"):
+            self._crashed.append(report.nodeid)
+
+    # First, so that the run is complete and in order before it is saved.
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_sessionfinish(self) -> None:
+        for crashed in self._crashed:
+            sent = self._reported.get(crashed)
+            if sent is not None:
+                nodeid, test = sent.nodeid, sent.test
+            elif crashed in self._marked:
+                # The worker died before the test's first report, which would
+                # have carried the file.
+                nodeid = self._marked[crashed]
+                test = RecordedTest(test_file=_test_file_of(nodeid))
+            else:
+                continue
+            self._recorder.add_recorded_test(
+                nodeid, test.model_copy(update={"outcome": "errored"})
+            )
+        # Reports arrive in whatever order the workers finish.
+        if self._collected:
+            recorded_nodeids = self._marked | {
+                reported: sent.nodeid for reported, sent in self._reported.items()
+            }
+            self._recorder.set_test_order(
+                [recorded_nodeids.get(nodeid, nodeid) for nodeid in self._collected]
+            )
 
 
 # --- saving the run ---
@@ -495,6 +710,9 @@ def _save_recorded_run(config: pytest.Config) -> bool:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # noqa: ARG001
+    if _in_xdist_worker(session.config):
+        # The controller holds every worker's tests and saves the one run.
+        return
     if not _save_recorded_run(session.config):
         # Reported rather than raised, because an exception here loses the
         # FAILURES section.

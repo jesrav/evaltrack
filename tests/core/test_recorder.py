@@ -10,12 +10,14 @@ from pydantic_evals import Case, Dataset
 
 from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import AttemptErrorRecord, RoundErrorRecord
-from evaltrack.core.recorder import EvalRecorder
+from evaltrack.core.recorder import EvalRecorder, LargeOutput
 from evaltrack.core.run_context import RunContext
 from evaltrack.core.run_record import (
     CaseOutcome,
     MarkerSettings,
     RecordedBy,
+    RecordedTest,
+    TestOutcome,
     dump_run_json,
     parse_run_json,
 )
@@ -653,3 +655,64 @@ def test_the_stored_size_is_measured_not_the_python_object() -> None:
         make_round(attempts=[make_attempt(output=_Bulky(shown="s", hidden="h" * 500))]),
     )
     assert rec.large_outputs == []
+
+
+# --- tests another recorder built ---
+
+
+def _build_elsewhere(nodeid: str, *, outcome: TestOutcome = "passed") -> RecordedTest:
+    elsewhere = EvalRecorder()
+    elsewhere.add_round(nodeid, make_round())
+    elsewhere.set_test_outcome(nodeid, outcome)
+    return elsewhere.build_recorded_test(nodeid)
+
+
+def test_a_received_test_is_stored_as_it_was_built() -> None:
+    built = _build_elsewhere("t.py::test_a")
+    rec = EvalRecorder()
+    rec.add_recorded_test("t.py::test_a", built)
+    assert rec.to_run_record().tests == {"t.py::test_a": built}
+    assert rec.has_rounds, "a received test that evaluated is a run to save"
+
+
+def test_a_test_received_again_replaces_the_earlier_one() -> None:
+    rec = EvalRecorder()
+    rec.add_recorded_test(
+        "t.py::test_a", EvalRecorder().build_recorded_test("t.py::test_a")
+    )
+    assert not rec.has_rounds, "a test that evaluated nothing is no run to save"
+    final = _build_elsewhere("t.py::test_a", outcome="failed")
+    rec.add_recorded_test("t.py::test_a", final)
+    assert rec.to_run_record().tests["t.py::test_a"] == final
+    assert rec.has_failures, "a received failure is a failure of this run"
+
+
+def test_a_test_received_again_replaces_its_large_outputs() -> None:
+    rec = EvalRecorder()
+    other = LargeOutput("t.py::test_b", "c", 999_999)
+    rec.add_recorded_test(
+        "t.py::test_b", _build_elsewhere("t.py::test_b"), large_outputs=[other]
+    )
+    first = LargeOutput("t.py::test_a", "c", 999_999)
+    for sent in ([first], [first, LargeOutput("t.py::test_a", "d", 999_999)]):
+        rec.add_recorded_test(
+            "t.py::test_a", _build_elsewhere("t.py::test_a"), large_outputs=sent
+        )
+    assert [(large.nodeid, large.case_id) for large in rec.large_outputs] == [
+        ("t.py::test_b", "c"),
+        ("t.py::test_a", "c"),
+        ("t.py::test_a", "d"),
+    ]
+
+
+def test_tests_are_stored_in_the_order_set_with_unnamed_ones_last() -> None:
+    rec = EvalRecorder()
+    for nodeid in ("t.py::test_c", "t.py::test_x", "t.py::test_a", "t.py::test_b"):
+        rec.add_recorded_test(nodeid, _build_elsewhere(nodeid))
+    rec.set_test_order(["t.py::test_a", "t.py::test_b", "t.py::test_c"])
+    assert list(rec.to_run_record().tests) == [
+        "t.py::test_a",
+        "t.py::test_b",
+        "t.py::test_c",
+        "t.py::test_x",
+    ]

@@ -10,10 +10,6 @@ This is directional and priorities and scope will change.
 
 - A GitHub Action that wraps the push and promote flow.
 
-## Running evals
-
-- pytest-xdist support, to run evals in parallel across workers.
-
 ## Dashboard
 
 - The pooling window as a project setting and as a control in the dashboard.
