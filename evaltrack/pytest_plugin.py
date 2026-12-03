@@ -536,7 +536,7 @@ class _WorkerResults:
         encoded = getattr(report, _RECORDED_TEST_ATTR, None)
         if encoded is not None:
             sent = _WorkerRecordedTest.model_validate_json(encoded)
-            self._recorder.adopt_test(
+            self._recorder.add_recorded_test(
                 report.nodeid, sent.test, large_outputs=sent.large_outputs
             )
             self._marked.add(report.nodeid)

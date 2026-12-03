@@ -70,7 +70,8 @@ def _second_eval_error(nodeid: str) -> EvalDefinitionError:
 
 
 class EvalRecorder:
-    """Records the rounds of every eval in one session.
+    """Records the rounds of every eval in one session. It can also hold tests
+    that another recorder built, which become part of the same run.
 
     Args:
         context: Run metadata. Only `to_run_record` reads it, so it can be
@@ -93,30 +94,34 @@ class EvalRecorder:
         self.created_at: datetime = created_at or datetime.now(UTC)
         self.context: RunContext = context or RunContext()
         self.large_output_bytes: int = large_output_bytes
-        self.tests: dict[str, _TestAccumulator] = {}
         self.large_outputs: list[LargeOutput] = []
-        self._adopted: dict[str, RecordedTest] = {}
+        # The run is the union of two stores. `_accumulators` holds the tests this
+        # recorder records itself, as rounds. `_received` holds the tests that
+        # arrived already built. A test in both is stored as received.
+        self._accumulators: dict[str, _TestAccumulator] = {}
+        self._received: dict[str, RecordedTest] = {}
+        # Only reorders the stored tests. It never drops one.
         self._test_order: dict[str, int] | None = None
 
-    def _get_recorded_test(self, nodeid: str) -> _TestAccumulator:
-        return self.tests.setdefault(nodeid, _TestAccumulator())
+    def _get_accumulator(self, nodeid: str) -> _TestAccumulator:
+        return self._accumulators.setdefault(nodeid, _TestAccumulator())
 
     @property
     def has_rounds(self) -> bool:
-        # An adopted test has a marker exactly when it recorded a round.
-        return any(rec.rounds for rec in self.tests.values()) or any(
-            test.marker is not None for test in self._adopted.values()
+        # A received test has a marker exactly when it recorded a round.
+        return any(rec.rounds for rec in self._accumulators.values()) or any(
+            test.marker is not None for test in self._received.values()
         )
 
     @property
     def has_failures(self) -> bool:
-        outcomes = [rec.outcome for rec in self.tests.values()]
-        outcomes += [test.outcome for test in self._adopted.values()]
+        outcomes = [rec.outcome for rec in self._accumulators.values()]
+        outcomes += [test.outcome for test in self._received.values()]
         return any(outcome in FAILING_OUTCOMES for outcome in outcomes)
 
     def has_evaluated(self, nodeid: str) -> bool:
         """Whether the test recorded a top-level eval."""
-        rec = self.tests.get(nodeid)
+        rec = self._accumulators.get(nodeid)
         return rec is not None and bool(rec.rounds)
 
     def add_round(
@@ -137,7 +142,7 @@ class EvalRecorder:
             EvalDefinitionError: when the test has already started an eval and this
                 is not another round of it. A test records one eval.
         """
-        rec = self._get_recorded_test(nodeid)
+        rec = self._get_accumulator(nodeid)
         if not continuing and rec.rounds:
             raise _second_eval_error(nodeid)
         rec.rounds.append(eval_round)
@@ -156,51 +161,53 @@ class EvalRecorder:
 
     def set_test_outcome(self, nodeid: str, outcome: TestOutcome) -> None:
         """Record a test's pytest outcome, the authoritative pass/fail for the test."""
-        adopted = self._adopted.get(nodeid)
-        if adopted is not None:
-            self._adopted[nodeid] = adopted.model_copy(update={"outcome": outcome})
+        received = self._received.get(nodeid)
+        if received is not None:
+            self._received[nodeid] = received.model_copy(update={"outcome": outcome})
             return
-        self._get_recorded_test(nodeid).outcome = outcome
+        self._get_accumulator(nodeid).outcome = outcome
 
     def get_test_outcome(self, nodeid: str) -> TestOutcome | None:
         """The outcome recorded so far, or None while the test has none."""
-        adopted = self._adopted.get(nodeid)
-        if adopted is not None:
-            return adopted.outcome
-        rec = self.tests.get(nodeid)
+        received = self._received.get(nodeid)
+        if received is not None:
+            return received.outcome
+        rec = self._accumulators.get(nodeid)
         return rec.outcome if rec is not None else None
 
     def set_test_file(self, nodeid: str, test_file: str | None) -> None:
-        self._get_recorded_test(nodeid).test_file = test_file
+        self._get_accumulator(nodeid).test_file = test_file
 
     def set_test_docstring(self, nodeid: str, docstring: str | None) -> None:
         """Record the test's docstring. An empty one is ignored."""
         if docstring:
-            self._get_recorded_test(nodeid).docstring = docstring
+            self._get_accumulator(nodeid).docstring = docstring
 
     def build_test(self, nodeid: str) -> RecordedTest:
         """One test as `to_run_record` would store it now. A test that recorded
         nothing yet builds empty."""
-        adopted = self._adopted.get(nodeid)
-        if adopted is not None:
-            return adopted
-        return self._build_recorded_test(self.tests.get(nodeid, _TestAccumulator()))
+        received = self._received.get(nodeid)
+        if received is not None:
+            return received
+        return self._build_recorded_test(
+            self._accumulators.get(nodeid, _TestAccumulator())
+        )
 
-    def adopt_test(
+    def add_recorded_test(
         self,
         nodeid: str,
         recorded: RecordedTest,
         *,
         large_outputs: Iterable[LargeOutput] = (),
     ) -> None:
-        """Take a test that another recorder built, as part of this run. A later
-        adoption of the same test replaces the earlier one.
+        """Add a test that another recorder built to this run. A test added again
+        replaces the earlier one.
 
         Args:
-            large_outputs: Added to `large_outputs` as given, so pass them with
-                one adoption of the test only.
+            large_outputs: Added to `large_outputs` as given, so pass them only
+                once for each test.
         """
-        self._adopted[nodeid] = recorded
+        self._received[nodeid] = recorded
         self.large_outputs.extend(large_outputs)
 
     def set_test_order(self, nodeids: Sequence[str]) -> None:
@@ -212,9 +219,10 @@ class EvalRecorder:
         """Build the recorded state into a `RunRecord`, with each test's rounds merged
         into multi-attempt cases."""
         tests = {
-            nodeid: self._build_recorded_test(rec) for nodeid, rec in self.tests.items()
+            nodeid: self._build_recorded_test(rec)
+            for nodeid, rec in self._accumulators.items()
         }
-        tests.update(self._adopted)
+        tests.update(self._received)
         if self._test_order is not None:
             order = self._test_order
             # The sort is stable, so unnamed tests keep their recorded order.

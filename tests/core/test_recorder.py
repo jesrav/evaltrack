@@ -667,36 +667,36 @@ def _build_elsewhere(nodeid: str, *, outcome: TestOutcome = "passed") -> Recorde
     return elsewhere.build_test(nodeid)
 
 
-def test_an_adopted_test_is_stored_as_it_was_built() -> None:
+def test_a_received_test_is_stored_as_it_was_built() -> None:
     built = _build_elsewhere("t.py::test_a")
     rec = EvalRecorder()
-    rec.adopt_test("t.py::test_a", built)
+    rec.add_recorded_test("t.py::test_a", built)
     assert rec.to_run_record().tests == {"t.py::test_a": built}
     assert rec.has_rounds
 
 
-def test_a_later_adoption_replaces_the_earlier_one() -> None:
+def test_a_test_received_again_replaces_the_earlier_one() -> None:
     rec = EvalRecorder()
-    rec.adopt_test("t.py::test_a", EvalRecorder().build_test("t.py::test_a"))
+    rec.add_recorded_test("t.py::test_a", EvalRecorder().build_test("t.py::test_a"))
     assert not rec.has_rounds, "a test that evaluated nothing is no run to save"
     final = _build_elsewhere("t.py::test_a", outcome="failed")
-    rec.adopt_test("t.py::test_a", final)
+    rec.add_recorded_test("t.py::test_a", final)
     assert rec.to_run_record().tests["t.py::test_a"] == final
     assert rec.has_failures
 
 
-def test_an_adopted_test_takes_a_new_outcome() -> None:
+def test_a_received_test_takes_a_new_outcome() -> None:
     rec = EvalRecorder()
-    rec.adopt_test("t.py::test_a", _build_elsewhere("t.py::test_a"))
+    rec.add_recorded_test("t.py::test_a", _build_elsewhere("t.py::test_a"))
     rec.set_test_outcome("t.py::test_a", "errored")
     assert rec.get_test_outcome("t.py::test_a") == "errored"
     assert rec.to_run_record().tests["t.py::test_a"].outcome == "errored"
 
 
-def test_adopted_large_outputs_join_the_recorders_own() -> None:
+def test_received_large_outputs_join_the_recorders_own() -> None:
     rec = EvalRecorder()
     large = LargeOutput("t.py::test_a", "c", 999_999)
-    rec.adopt_test(
+    rec.add_recorded_test(
         "t.py::test_a", _build_elsewhere("t.py::test_a"), large_outputs=[large]
     )
     assert rec.large_outputs == [large]
@@ -705,7 +705,7 @@ def test_adopted_large_outputs_join_the_recorders_own() -> None:
 def test_tests_are_stored_in_the_order_set_with_unnamed_ones_last() -> None:
     rec = EvalRecorder()
     for nodeid in ("t.py::test_c", "t.py::test_x", "t.py::test_a", "t.py::test_b"):
-        rec.adopt_test(nodeid, _build_elsewhere(nodeid))
+        rec.add_recorded_test(nodeid, _build_elsewhere(nodeid))
     rec.set_test_order(["t.py::test_a", "t.py::test_b", "t.py::test_c"])
     assert list(rec.to_run_record().tests) == [
         "t.py::test_a",
