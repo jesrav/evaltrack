@@ -183,13 +183,19 @@ class EvalRecorder:
         if docstring:
             self._get_accumulator(nodeid).docstring = docstring
 
-    def build_test(self, nodeid: str) -> RecordedTest:
-        """One test as `to_run_record` would store it now. A test that recorded
-        nothing yet builds empty."""
+    def build_recorded_test(self, nodeid: str) -> RecordedTest:
+        """The `RecordedTest` for one test, from what is recorded so far. It is
+        what `to_run_record` stores for that test. A test the recorder has not
+        seen gives one with no cases and no outcome.
+
+        This is for a session that several recorders share, where only one of
+        them saves the run. Each of the others builds its tests one at a time,
+        and the saving one takes them with `add_recorded_test`.
+        """
         received = self._received.get(nodeid)
         if received is not None:
             return received
-        return self._build_recorded_test(
+        return self._build_from_accumulator(
             self._accumulators.get(nodeid, _TestAccumulator())
         )
 
@@ -219,7 +225,7 @@ class EvalRecorder:
         """Build the recorded state into a `RunRecord`, with each test's rounds merged
         into multi-attempt cases."""
         tests = {
-            nodeid: self._build_recorded_test(rec)
+            nodeid: self._build_from_accumulator(rec)
             for nodeid, rec in self._accumulators.items()
         }
         tests.update(self._received)
@@ -240,7 +246,7 @@ class EvalRecorder:
             tests=tests,
         )
 
-    def _build_recorded_test(self, rec: _TestAccumulator) -> RecordedTest:
+    def _build_from_accumulator(self, rec: _TestAccumulator) -> RecordedTest:
         """Details come from the first round. Round-level failures come from every
         round, since a rerun is another attempt at the same eval and each round
         failed for its own reason."""

@@ -531,7 +531,7 @@ def _attach_recorded_test(report: pytest.TestReport, *, item: pytest.Item) -> No
     final = report.when == "teardown"
     sent = _WorkerRecordedTest(
         nodeid=nodeid,
-        test=recorder.build_test(nodeid),
+        test=recorder.build_recorded_test(nodeid),
         large_outputs=[
             large
             for large in recorder.large_outputs

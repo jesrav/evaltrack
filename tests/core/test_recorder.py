@@ -664,7 +664,7 @@ def _build_elsewhere(nodeid: str, *, outcome: TestOutcome = "passed") -> Recorde
     elsewhere = EvalRecorder()
     elsewhere.add_round(nodeid, make_round())
     elsewhere.set_test_outcome(nodeid, outcome)
-    return elsewhere.build_test(nodeid)
+    return elsewhere.build_recorded_test(nodeid)
 
 
 def test_a_received_test_is_stored_as_it_was_built() -> None:
@@ -677,7 +677,9 @@ def test_a_received_test_is_stored_as_it_was_built() -> None:
 
 def test_a_test_received_again_replaces_the_earlier_one() -> None:
     rec = EvalRecorder()
-    rec.add_recorded_test("t.py::test_a", EvalRecorder().build_test("t.py::test_a"))
+    rec.add_recorded_test(
+        "t.py::test_a", EvalRecorder().build_recorded_test("t.py::test_a")
+    )
     assert not rec.has_rounds, "a test that evaluated nothing is no run to save"
     final = _build_elsewhere("t.py::test_a", outcome="failed")
     rec.add_recorded_test("t.py::test_a", final)
