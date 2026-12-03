@@ -280,6 +280,96 @@ def test_a_test_whose_worker_dies_is_recorded_as_errored(
     assert run.test("test_records_eval")["outcome"] == "passed"
 
 
+def test_a_worker_that_dies_in_setup_leaves_its_test_in_the_run(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """No report of the test reaches the controller before the worker dies."""
+    source = EVAL_TEST_SOURCE + (
+        "\n@pytest.fixture\ndef dies():\n    import os\n    os._exit(1)\n"
+        "\n@pytest.mark.evaltrack\ndef test_dies(dies):\n    pass\n"
+    )
+    result, run = run_eval_session(pytester, tmp_path, source, "-n", "2")
+    result.assert_outcomes(passed=1, failed=1)
+    assert run.test("test_dies") == {
+        **run.test("test_dies"),
+        "outcome": "errored",
+        "cases": {},
+        "test_file": "test_x.py",
+    }
+    assert [nodeid.split("::")[1] for nodeid in run.data["tests"]] == [
+        "test_records_eval",
+        "test_dies",
+    ]
+
+
+def test_a_grouped_test_is_recorded_under_its_undistributed_nodeid(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """Under `loadgroup`, xdist adds the group to the nodeid of a grouped test."""
+    grouped = '@pytest.mark.xdist_group("gpu")\n@pytest.mark.evaltrack'
+    source = make_eval_source(marker=grouped) + (
+        f"\n{grouped}\ndef test_evaluates_nothing():\n    pass\n"
+    )
+    result, run = run_eval_session(
+        pytester, tmp_path, source, "-n", "2", "--dist", "loadgroup"
+    )
+    result.assert_outcomes(passed=1, failed=1)
+    assert list(run.data["tests"]) == [
+        "test_x.py::test_eval",
+        "test_x.py::test_evaluates_nothing",
+    ]
+    assert run.case("test_eval")["outcome"] == "passed"
+
+
+def test_a_value_that_cannot_be_dumped_fails_only_its_own_test(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    source = make_eval_source(task="return {frozenset([1]): x}")
+    source += """
+async def _plain_task(x):
+    return x
+
+@pytest.mark.evaltrack
+def test_other():
+    dataset = Dataset(name="d", cases=[Case(name="c", inputs="x")], evaluators=[_Evaluator()])
+    evaltrack.run(lambda: asyncio.run(dataset.evaluate(_plain_task)))
+"""
+    result, run = run_eval_session(pytester, tmp_path, source, "-n", "2")
+    # The test fails in its body, and again where its record is sent.
+    result.assert_outcomes(passed=1, failed=1, errors=1)
+    out = result.stdout.str()
+    assert "INTERNALERROR" not in out
+    assert "could not serialize what test_x.py::test_eval recorded" in out
+    assert run.test("test_eval")["outcome"] == "errored"
+    assert run.test("test_eval")["cases"] == {}
+    assert run.test("test_other")["outcome"] == "passed"
+
+
+_REPORT_SPY_CONFTEST = """\
+import os
+import pathlib
+
+def pytest_runtest_logreport(report):
+    # A worker's own reports carry the record to the controller.
+    if "PYTEST_XDIST_WORKER" in os.environ:
+        return
+    if any(name.startswith("evaltrack") for name in vars(report)):
+        pathlib.Path("LEAKED").write_text(report.nodeid)
+"""
+
+
+def test_the_controller_shows_no_other_plugin_the_recorded_test(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """A plugin that dumps whole reports would write the outputs where the run
+    file's permissions do not protect them."""
+    pytester.makeconftest(_REPORT_SPY_CONFTEST)
+    result, run = run_eval_session(pytester, tmp_path, EVAL_TEST_SOURCE, "-n", "2")
+    result.assert_outcomes(passed=1)
+    assert run.test("test_records_eval")["outcome"] == "passed"
+    assert not (pytester.path / "LEAKED").exists()
+
+
 # --- refused per test, since a worker cannot abort the session ---
 
 
@@ -348,3 +438,35 @@ def test_dist_each_is_refused(pytester: pytest.Pytester, tmp_path: Path) -> None
         "the refusal must come before any eval body runs"
     )
     assert not out.exists()
+
+
+_ONE_WORKER_REFUSED_CONFTEST = """\
+import os
+
+from evaltrack.core.errors import RepositoryUnavailableError
+from evaltrack.pytest_plugin import _repository_opener_key
+
+def _refuse(url):
+    raise RepositoryUnavailableError("gw0 cannot reach it")
+
+def pytest_configure(config):
+    if os.environ.get("PYTEST_XDIST_WORKER") == "gw0":
+        config.stash[_repository_opener_key] = _refuse
+"""
+
+
+def test_a_repository_one_worker_cannot_use_saves_no_run(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """The other worker's tests evaluate, so there is a partial run to refuse."""
+    repository_dir = tmp_path / "repository"
+    pytester.makeconftest(_ONE_WORKER_REFUSED_CONFTEST)
+    pytester.makepyfile(test_x=_MIXED_SOURCE)
+    result = run_pytest(pytester, "-n", "2", f"--evaltrack-repository={repository_dir}")
+    outcomes = result.parseoutcomes()
+    assert outcomes.get("errors", 0) > 0, "gw0 must have refused its marked tests"
+    assert outcomes.get("passed", 0) > 1, "the other worker must have evaluated"
+    assert not list(repository_dir.glob("runs/*"))
+    err = result.stderr.str()
+    assert "did not save run" in err
+    assert "evaltrack repository: gw0 cannot reach it" in err

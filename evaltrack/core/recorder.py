@@ -201,14 +201,14 @@ class EvalRecorder:
         large_outputs: Iterable[LargeOutput] = (),
     ) -> None:
         """Add a test that another recorder built to this run. A test added again
-        replaces the earlier one.
+        replaces the earlier one, its large outputs included.
 
         Args:
-            large_outputs: Added to `large_outputs` as given, so pass them only
-                once for each test.
+            large_outputs: The test's entries for `large_outputs`.
         """
         self._received[nodeid] = recorded
-        self.large_outputs.extend(large_outputs)
+        kept = [large for large in self.large_outputs if large.nodeid != nodeid]
+        self.large_outputs = [*kept, *large_outputs]
 
     def set_test_order(self, nodeids: Sequence[str]) -> None:
         """Store the run's tests in this order instead of the order they were

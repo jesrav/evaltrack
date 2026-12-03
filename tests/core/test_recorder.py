@@ -702,6 +702,24 @@ def test_received_large_outputs_join_the_recorders_own() -> None:
     assert rec.large_outputs == [large]
 
 
+def test_a_test_received_again_replaces_its_large_outputs() -> None:
+    rec = EvalRecorder()
+    other = LargeOutput("t.py::test_b", "c", 999_999)
+    rec.add_recorded_test(
+        "t.py::test_b", _build_elsewhere("t.py::test_b"), large_outputs=[other]
+    )
+    first = LargeOutput("t.py::test_a", "c", 999_999)
+    for sent in ([first], [first, LargeOutput("t.py::test_a", "d", 999_999)]):
+        rec.add_recorded_test(
+            "t.py::test_a", _build_elsewhere("t.py::test_a"), large_outputs=sent
+        )
+    assert [(large.nodeid, large.case_id) for large in rec.large_outputs] == [
+        ("t.py::test_b", "c"),
+        ("t.py::test_a", "c"),
+        ("t.py::test_a", "d"),
+    ]
+
+
 def test_tests_are_stored_in_the_order_set_with_unnamed_ones_last() -> None:
     rec = EvalRecorder()
     for nodeid in ("t.py::test_c", "t.py::test_x", "t.py::test_a", "t.py::test_b"):

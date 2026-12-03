@@ -77,11 +77,13 @@ What to know before turning it on:
   marker kwarg or a repository that cannot take the run ends the session before its first test. A
   worker cannot end the session, so each marked test fails at setup with the same message, before
   its eval runs. The exit code is then that of failed tests, not of a usage error. A bad marker on a
-  deselected test is not reported.
+  deselected test is not reported. Each worker checks the repository itself. When only some workers
+  cannot use it, the tests on the other workers still evaluate, but no run is saved.
 - **`--dist each` is refused** on marked tests. It runs every test on every worker, and a test
   records one eval per run.
 - **A test whose worker dies is recorded as `errored`** with no cases, so the run does not look like
-  one that never had the test.
+  one that never had the test. This holds for a worker that dies in a fixture too, as long as one
+  worker of the session finishes normally.
 - **Fixtures are per worker.** A session-scoped fixture is built once in each worker process, so a
   client or cache it holds is not shared between workers.
 - **Your provider's rate limits are shared.** Every worker calls the model at once. Rate-limit
