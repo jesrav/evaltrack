@@ -77,6 +77,7 @@ nav:
       - Stored outputs: outputs.md
       - Repositories and storage: repositories.md
       - CI/CD: ci-cd.md
+      - Exporting to MLflow: mlflow.md
       - Examples: examples.md
   - Reference:
       - CLI: cli.md

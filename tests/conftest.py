@@ -1,6 +1,7 @@
 """Shared fixtures. Report builders live in `factories.py`, fakes in `fakes.py`."""
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -36,3 +37,19 @@ def report_template(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path.write_text(TEMPLATE, encoding="utf-8")
     monkeypatch.setattr(report_module, "TEMPLATE_PATH", path)
     return path
+
+
+@pytest.fixture(scope="session")
+def mlflow_tracking_uri(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """The tracking URI of a real MLflow over one sqlite file, with no server.
+
+    One per session, because creating the database takes about a second. A test
+    keeps to itself by writing to an experiment of its own.
+
+    A sqlite store puts artifacts in `./mlruns` under the working directory
+    unless this variable names another place when the store is first opened.
+    """
+    root = tmp_path_factory.mktemp("mlflow")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("_MLFLOW_SERVER_ARTIFACT_ROOT", str(root / "artifacts"))
+        yield f"sqlite:///{root}/mlflow.db"

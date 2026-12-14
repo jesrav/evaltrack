@@ -49,9 +49,20 @@ against them.
 Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The
 same data is available in Python. See [Reading runs from Python].
 
-**Exit codes:** `0` when the run was exported. `1` when the named repository does not hold the run,
-and the error names that repository. `2` when no repository is named. Only `report` shares
-[`1`](#exit-codes), so a script can act on the missing run alone.
+With `--to mlflow`, the command copies the run into an MLflow experiment and prints one line that
+says what it did. This is experimental. The run comes from a repository by its id or by `--ref`, or
+from a run file with `--run-file`. `--experiment` names the experiment, and the tracking URI comes
+from `--tracking-uri` or `MLFLOW_TRACKING_URI`. See [Exporting to MLflow](./mlflow.md).
+
+```bash
+evaltrack export --to mlflow --run-file run.json --tracking-uri sqlite:///mlflow.db --experiment evals
+```
+
+**Exit codes:** `0` when the run was exported, or when MLflow already holds it. `1` when the named
+repository does not hold the run, and the error names that repository. Also `1` when MLflow refuses
+the run, and the error names the step that failed. `2` when no repository is named, or when the
+flags do not add up. Only `report` shares [`1`](#exit-codes), so a script can act on that outcome
+alone.
 
 ## evaltrack report
 
@@ -99,8 +110,8 @@ carries an **Exit codes** note.
 | `70` | A bug in evaltrack, printed with its traceback                         |
 
 Only [`export`](#evaltrack-export) and [`report`](#evaltrack-report) exit `1` today, for a run or
-ref the repository does not hold. Please [report a `70`](https://github.com/jesrav/evaltrack/issues)
-with the traceback.
+ref the repository does not hold. `export --to` also exits `1` when the platform refuses the run.
+Please [report a `70`](https://github.com/jesrav/evaltrack/issues) with the traceback.
 
 ---
 

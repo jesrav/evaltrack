@@ -20,12 +20,13 @@ layers =
     report
     views
     marked_test
-    history | repositories | translators | context | converters | failure
+    history | repositories | translators | exporters | context | converters | failure
     config | core
 
 # The layers are one stack, but the package has two sides on a shared base.
 # One side records runs in a test session. The other reads them back, in the
-# dashboard and the report. A test session loads nothing of the reading side.
+# dashboard and the report, or copies them to another platform. A test session
+# loads nothing of the reading side.
 [importlinter:contract:recording-does-not-read]
 name = Recording a run needs nothing that shows one
 type = forbidden
@@ -41,6 +42,7 @@ forbidden_modules =
     evaltrack.report
     evaltrack.views
     evaltrack.history
+    evaltrack.exporters
 
 # `core` is the model of a run and its rules. It knows no test runner, no eval
 # runner, no storage SDK and no web framework.
@@ -57,6 +59,7 @@ forbidden_modules =
     azure
     boto3
     botocore
+    mlflow
     fastapi
     starlette
     uvicorn
@@ -76,6 +79,7 @@ source_modules =
     evaltrack.history
     evaltrack.repositories
     evaltrack.translators
+    evaltrack.exporters
     evaltrack.context
     evaltrack.converters
     evaltrack.failure
@@ -113,6 +117,16 @@ forbidden_modules =
 ignore_imports =
     evaltrack.repositories.s3 -> boto3
     evaltrack.repositories.s3 -> botocore
+
+[importlinter:contract:mlflow]
+name = mlflow stays in the MLflow exporter
+type = forbidden
+source_modules =
+    evaltrack
+forbidden_modules =
+    mlflow
+ignore_imports =
+    evaltrack.exporters.mlflow -> mlflow
 
 [importlinter:contract:pydantic-evals]
 name = pydantic-evals stays in its translator

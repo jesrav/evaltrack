@@ -80,6 +80,10 @@ ui = [
 # The first release whose S3 model carries `IfMatch` on PutObject, which
 # `append` needs for its conditional write.
 s3 = ["boto3>=1.35.60"]
+# The first release whose `search_traces` takes `locations`, which finds the
+# traces an interrupted export left. `experiment_ids`, the older way, warns in
+# current releases. `link_traces_to_run` is from 3.3.
+mlflow = ["mlflow-skinny>=3.5.0"]
 
 [project.scripts]
 evaltrack = "evaltrack.cli:main"
@@ -129,7 +133,7 @@ packages = ["evaltrack"]
 dev = [
     # The project's own extras, so one `uv sync` installs every backend and
     # the dashboard, and no tool has to name them.
-    "evaltrack[ui,azure,s3]",
+    "evaltrack[ui,azure,s3,mlflow]",
     "httpx>=0.27.0",
     "basedpyright>=1.29.0",
     # Used only by examples/. The [openai] extra powers the real-LLM examples.
@@ -146,6 +150,10 @@ dev = [
     # So basedpyright can resolve hatch_build.py's imports.
     "hatchling>=1.32.1",
     "import-linter>=2.15",
+    # The suite exports to a real MLflow over a sqlite file, and mlflow-skinny
+    # leaves the SQL store's dependencies out.
+    "sqlalchemy>=2.0",
+    "alembic",
 ]
 docs = [
     "mike",
@@ -198,6 +206,10 @@ filterwarnings = [
     # Python 3.14 also warns, when it compiles deepeval, about a `return` inside
     # a `finally`. Same owner, same exit.
     "ignore:'return' in a 'finally' block:SyntaxWarning",
+    # mlflow 3.18 maps its tables with a loader strategy that SQLAlchemy 2.1
+    # deprecated. It warns when the sqlite store opens, which is where the
+    # exporter tests start. Drop the line when mlflow stops using `noload`.
+    "ignore:The ``noload`` loader strategy is deprecated:DeprecationWarning",
     # A safety net, not the fix. With pytest-xdist installed,
     # pytest-rerunfailures opens one socket per session and never closes it. If
     # Python collects one during a later test, that test fails.

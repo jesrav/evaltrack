@@ -1,0 +1,593 @@
+"""Copies a stored run into MLflow's GenAI evaluation format. Experimental.
+
+One evaltrack run becomes a parent MLflow run that carries the run file. Each
+test becomes a child run with its metrics, and each attempt becomes a trace
+linked to that child, with the attempt's results as feedback on it.
+
+The trace is a container for the attempt's results. It is not a trace of the
+system under test.
+
+Needs the `evaltrack[mlflow]` extra.
+"""
+
+import json
+import os
+import re
+import tempfile
+from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, TypeVar
+from urllib.parse import urlsplit
+
+import mlflow
+from mlflow import MlflowClient
+from mlflow.entities import (
+    AssessmentError,
+    AssessmentSource,
+    AssessmentSourceType,
+    NoOpSpan,
+    Run,
+    RunStatus,
+    SpanStatus,
+    SpanStatusCode,
+)
+from mlflow.exceptions import MlflowException
+from mlflow.tracing.constant import AssessmentMetadataKey
+from mlflow.utils.mlflow_tags import MLFLOW_PARENT_RUN_ID
+
+from evaltrack.core.run_record import (
+    AttemptRecord,
+    CaseRecord,
+    RecordedTest,
+    RunRecord,
+    dump_run_json,
+)
+from evaltrack.exporters.protocol import ExportError, ExportResult, RunSource
+
+RUN_ID_TAG = "evaltrack.run_id"
+
+_TRACKING_URI_ENV = "MLFLOW_TRACKING_URI"
+_ASYNC_TRACES_ENV = "MLFLOW_ENABLE_ASYNC_TRACE_LOGGING"
+_MANAGED_ENV = (_TRACKING_URI_ENV, _ASYNC_TRACES_ENV)
+
+# MLflow's limits on a tag. Its own truncation depends on an environment
+# variable, so the cut is made here.
+_MAX_KEY_LENGTH = 250
+_MAX_TAG_VALUE_LENGTH = 8000
+
+# What MLflow accepts in a run tag key and a metric name.
+_UNSAFE_KEY_CHARACTERS = re.compile(r"[^\w.\- /]")
+
+# `link_traces_to_run` and `delete_traces` take at most this many ids a call.
+_TRACE_BATCH = 100
+
+_PAGE = 500
+
+_Page = TypeVar("_Page")
+
+
+class MlflowExporter:
+    """Writes runs to one experiment of one MLflow tracking server.
+
+    Not safe to use from two threads at once, or while the process traces its
+    own work with MLflow: writing a trace needs MLflow's process-wide tracking
+    URI, which an export sets and puts back.
+    """
+
+    def __init__(self, tracking_uri: str, *, experiment: str) -> None:
+        """`tracking_uri` is anything MLflow takes as one. `experiment` is the
+        experiment's name, created on the first export when it is missing.
+
+        Raises:
+            ExportError: when MLflow cannot open `tracking_uri`.
+        """
+        self._tracking_uri = tracking_uri
+        self._experiment = experiment
+        with self._step("opening the tracking URI"):
+            self._client = MlflowClient(tracking_uri=tracking_uri)
+
+    def export(self, run: RunRecord, *, source: RunSource) -> ExportResult:
+        """Write `run` to the experiment, unless the experiment already holds it.
+
+        The run's id is its identity in MLflow. A complete earlier export is
+        left as it is, and what an interrupted one left is deleted first.
+
+        Raises:
+            ExportError: when MLflow refuses a write. What was written until
+                then stays, unfinished, and the next export replaces it.
+        """
+        with self._step("opening the experiment"):
+            experiment_id = self._open_experiment()
+        with self._step("looking for an earlier export"):
+            earlier = self._search_runs(experiment_id, tag=RUN_ID_TAG, value=run.id)
+        finished = [found for found in earlier if _is_finished(found)]
+        if finished:
+            return self._build_result(finished[0], created=False)
+        with self._step("deleting an unfinished earlier export"):
+            for unfinished in earlier:
+                self._delete_export(unfinished, evaltrack_run_id=run.id)
+
+        notes = _Notes()
+        started_ms = int(run.created_at.timestamp() * 1000)
+        with self._step("creating the run"):
+            parent = self._client.create_run(
+                experiment_id,
+                start_time=started_ms,
+                run_name=run.id,
+                tags=_build_run_tags(run, source=source, notes=notes),
+            )
+        with self._step("storing the run file"):
+            # Through a file, since that is the way to store the run's exact bytes.
+            with tempfile.TemporaryDirectory() as directory:
+                Path(directory, "run.json").write_bytes(dump_run_json(run))
+                if source.report_html is not None:
+                    Path(directory, "report.html").write_text(
+                        source.report_html, encoding="utf-8"
+                    )
+                self._client.log_artifacts(parent.info.run_id, directory, "evaltrack")
+
+        # User values as the run file stores them, so that what cannot be JSON
+        # has already been degraded.
+        stored_tests = json.loads(dump_run_json(run))["tests"]
+        attempts = 0
+        with self._tracing_to_this_server():
+            for nodeid, test in run.tests.items():
+                attempts += self._export_test(
+                    _TestExport(
+                        experiment_id=experiment_id,
+                        parent_run_id=parent.info.run_id,
+                        evaltrack_run_id=run.id,
+                        started_ms=started_ms,
+                        nodeid=nodeid,
+                        test=test,
+                        stored_cases=stored_tests[nodeid].get("cases", {}),
+                    ),
+                    notes=notes,
+                )
+
+        # Last, because a finished parent is what says the export is whole.
+        with self._step("finishing the run"):
+            self._client.set_terminated(
+                parent.info.run_id, RunStatus.to_string(RunStatus.FINISHED), started_ms
+            )
+        return self._build_result(
+            parent, created=True, attempts=attempts, warnings=notes.warnings
+        )
+
+    def _open_experiment(self) -> str:
+        found = self._client.get_experiment_by_name(self._experiment)
+        if found is not None:
+            return found.experiment_id
+        return self._client.create_experiment(self._experiment)
+
+    def _export_test(self, export: "_TestExport", *, notes: "_Notes") -> int:
+        """Write one test's child run, traces, feedback and metrics. Return the
+        number of attempts written."""
+        what = f"test {export.nodeid!r}"
+        with self._step(f"creating the run of {what}"):
+            child = self._client.create_run(
+                export.experiment_id,
+                start_time=export.started_ms,
+                run_name=export.nodeid.rsplit("::", 1)[-1],
+                tags=_build_test_tags(export, notes=notes),
+            )
+        child_id = child.info.run_id
+        attempts = list(_walk_attempts(export))
+        if attempts:
+            with self._step(f"writing the traces of {what}"):
+                trace_ids = [self._write_trace(a, export=export) for a in attempts]
+            with self._step(f"logging the feedback of {what}"):
+                for trace_id, attempt in zip(trace_ids, attempts, strict=True):
+                    _log_assessments(trace_id, attempt, child_run_id=child_id)
+            with self._step(f"linking the traces of {what}"):
+                for batch in _batched(trace_ids):
+                    self._client.link_traces_to_run(batch, child_id)
+        with self._step(f"logging the metrics of {what}"):
+            for name, value in _compute_metrics(export.test).items():
+                self._client.log_metric(
+                    child_id,
+                    notes.safe_key(name, what="metric name"),
+                    value,
+                    timestamp=export.started_ms,
+                    synchronous=True,
+                )
+            self._client.set_terminated(
+                child_id, RunStatus.to_string(RunStatus.FINISHED), export.started_ms
+            )
+        return len(attempts)
+
+    def _write_trace(self, attempt: "_Attempt", *, export: "_TestExport") -> str:
+        start_ns = export.started_ms * 1_000_000
+        duration = attempt.record.task_duration
+        task_errors = [
+            str(error.message)
+            for error in attempt.record.errors
+            if error.evaluator is None
+        ]
+        # Trace tags are cut by length only, and MLflow takes any key.
+        tags = {
+            RUN_ID_TAG: export.evaltrack_run_id,
+            "evaltrack.case_id": attempt.case_id[:_MAX_TAG_VALUE_LENGTH],
+            "evaltrack.attempt": str(attempt.index),
+            "evaltrack.case_outcome": attempt.case.outcome,
+            "evaltrack.exported": "true",
+        }
+        span = self._client.start_trace(
+            name=attempt.case_id,
+            inputs=attempt.stored_inputs,
+            tags=tags,
+            experiment_id=export.experiment_id,
+            start_time_ns=start_ns,
+        )
+        if isinstance(span, NoOpSpan):
+            raise ExportError(
+                "MLflow tracing is disabled or sampled out in this process, so "
+                "the attempts cannot be written. Enable it and export again."
+            )
+        self._client.end_trace(
+            span.trace_id,
+            outputs=attempt.stored_output,
+            status=(
+                SpanStatus(SpanStatusCode.ERROR, "; ".join(task_errors))
+                if task_errors
+                else SpanStatus(SpanStatusCode.OK)
+            ),
+            # With no duration the trace ends where it starts. MLflow's default
+            # is now, which would time the attempt from the run to the export.
+            end_time_ns=start_ns + int((duration or 0.0) * 1_000_000_000),
+        )
+        return span.trace_id
+
+    def _delete_export(self, parent: Run, *, evaltrack_run_id: str) -> None:
+        """Delete what an interrupted export left. The traces are found by their
+        own tag, since the export may have stopped before linking them."""
+        experiment_id = parent.info.experiment_id
+        trace_ids = _read_all_pages(
+            lambda token: self._client.search_traces(
+                locations=[experiment_id],
+                filter_string=f"tags.`{RUN_ID_TAG}` = '{evaltrack_run_id}'",
+                max_results=_PAGE,
+                include_spans=False,
+                page_token=token,
+            ),
+            read=lambda trace: trace.info.trace_id,
+        )
+        for batch in _batched(trace_ids):
+            self._client.delete_traces(experiment_id, trace_ids=batch)
+        children = self._search_runs(
+            experiment_id, tag=MLFLOW_PARENT_RUN_ID, value=parent.info.run_id
+        )
+        for run in (*children, parent):
+            self._client.delete_run(run.info.run_id)
+
+    def _search_runs(self, experiment_id: str, *, tag: str, value: str) -> list[Run]:
+        return _read_all_pages(
+            lambda token: self._client.search_runs(
+                [experiment_id],
+                filter_string=f"tags.`{tag}` = '{value}'",
+                max_results=_PAGE,
+                page_token=token,
+            ),
+            read=lambda run: run,
+        )
+
+    def _build_result(
+        self,
+        parent: Run,
+        *,
+        created: bool,
+        attempts: int = 0,
+        warnings: Sequence[str] = (),
+    ) -> ExportResult:
+        return ExportResult(
+            platform="mlflow",
+            platform_run_id=parent.info.run_id,
+            url=_build_run_url(self._tracking_uri, parent),
+            created=created,
+            attempts=attempts,
+            warnings=list(warnings),
+        )
+
+    @contextmanager
+    def _step(self, doing: str) -> Generator[None]:
+        """Turn MLflow's refusal of a write into an `ExportError` that names the
+        step."""
+        try:
+            yield
+        except MlflowException as exc:
+            reason = _leave_out_uri(exc.message, self._tracking_uri)
+            raise ExportError(f"MLflow export failed while {doing}: {reason}") from None
+
+    @contextmanager
+    def _tracing_to_this_server(self) -> Generator[None]:
+        """Point MLflow's process-wide tracing at this exporter's server, and
+        put back what was there.
+
+        Starting a trace and logging an assessment have no form that takes a
+        client: both read the process-wide tracking URI. Setting that URI also
+        writes it into the environment.
+
+        Traces are written in the foreground meanwhile. MLflow's default is a
+        background queue, and feedback on a trace that is not stored yet is
+        refused. The environment is the one switch for it, read when the URI
+        changes.
+        """
+        env_before = {name: os.environ.get(name) for name in _MANAGED_ENV}
+        uri_before = mlflow.get_tracking_uri() if mlflow.is_tracking_uri_set() else None
+        if uri_before == env_before[_TRACKING_URI_ENV]:
+            # MLflow does not say whether the URI was set in code or only read
+            # from the environment, and it resolves both to the same place.
+            # Putting it back through the environment alone keeps a later
+            # change of the variable effective.
+            uri_before = None
+        os.environ[_ASYNC_TRACES_ENV] = "false"
+        # MLflow rebuilds its tracing only on a change of URI, so a URI that is
+        # already this one would keep the background queue. None unsets the
+        # URI, which the annotation leaves out.
+        mlflow.set_tracking_uri(None)  # pyright: ignore[reportArgumentType]
+        mlflow.set_tracking_uri(self._tracking_uri)
+        try:
+            yield
+        finally:
+            _restore_env(_ASYNC_TRACES_ENV, env_before[_ASYNC_TRACES_ENV])
+            mlflow.set_tracking_uri(uri_before)  # pyright: ignore[reportArgumentType]
+            _restore_env(_TRACKING_URI_ENV, env_before[_TRACKING_URI_ENV])
+
+
+def _leave_out_uri(message: str, tracking_uri: str) -> str:
+    """`message` without the tracking URI, which MLflow can quote and which can
+    hold a credential."""
+    message = message.replace(tracking_uri, "<tracking uri>")
+    try:
+        password = urlsplit(tracking_uri).password
+    except ValueError:
+        return message
+    return message.replace(password, "***") if password else message
+
+
+def _restore_env(name: str, value: str | None) -> None:
+    if value is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = value
+
+
+@dataclass(frozen=True)
+class _TestExport:
+    """One test on its way into the experiment."""
+
+    experiment_id: str
+    parent_run_id: str
+    evaltrack_run_id: str
+    started_ms: int
+    nodeid: str
+    test: RecordedTest
+    stored_cases: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    """One attempt, with its user values as the run file stores them."""
+
+    case_id: str
+    case: CaseRecord
+    index: int
+    record: AttemptRecord
+    stored_inputs: Any
+    stored_expected_output: Any
+    stored_output: Any
+
+
+class _Notes:
+    """Collects what the export changed on the way, each change once."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def _add(self, warning: str) -> None:
+        if warning not in self.warnings:
+            self.warnings.append(warning)
+
+    def safe_key(self, key: str, *, what: str) -> str:
+        """`key` as MLflow accepts a run tag key or a metric name."""
+        safe = _UNSAFE_KEY_CHARACTERS.sub("_", key)[:_MAX_KEY_LENGTH]
+        if safe != key:
+            self._add(f"{what} {key!r} was written as {safe!r}")
+        return safe
+
+    def cut_value(self, value: str, *, key: str) -> str:
+        if len(value) <= _MAX_TAG_VALUE_LENGTH:
+            return value
+        self._add(
+            f"the value of tag {key!r} was cut from {len(value)} to "
+            f"{_MAX_TAG_VALUE_LENGTH} characters"
+        )
+        return value[:_MAX_TAG_VALUE_LENGTH]
+
+    def build_tags(self, values: dict[str, object | None]) -> dict[str, str]:
+        """Run tags from `values`, leaving out what is None."""
+        tags: dict[str, str] = {}
+        for key, value in values.items():
+            if value is None:
+                continue
+            safe = self.safe_key(key, what="tag")
+            text = str(value).lower() if isinstance(value, bool) else str(value)
+            tags[safe] = self.cut_value(text, key=safe)
+        return tags
+
+
+def _build_run_tags(
+    run: RunRecord, *, source: RunSource, notes: _Notes
+) -> dict[str, str]:
+    return notes.build_tags(
+        {
+            RUN_ID_TAG: run.id,
+            "evaltrack.commit": run.commit,
+            "evaltrack.worktree_dirty": run.worktree_dirty,
+            "evaltrack.ref": source.ref,
+            "evaltrack.pr": source.pr,
+            **{f"evaltrack.label.{key}": value for key, value in run.labels.items()},
+        }
+    )
+
+
+def _build_test_tags(export: _TestExport, *, notes: _Notes) -> dict[str, str]:
+    test = export.test
+    values: dict[str, object | None] = {
+        MLFLOW_PARENT_RUN_ID: export.parent_run_id,
+        "evaltrack.nodeid": export.nodeid,
+        "evaltrack.outcome": test.outcome,
+        "evaltrack.test_file": test.test_file,
+    }
+    if test.marker is not None:
+        values |= {
+            "evaltrack.repeats": test.marker.repeats,
+            "evaltrack.flake_reruns": test.marker.flake_reruns,
+            "evaltrack.eval_version": test.marker.eval_version,
+            "evaltrack.reliability_target": test.marker.reliability_target,
+            **{
+                f"evaltrack.score_bar.{name}": bar
+                for name, bar in test.marker.score_bars.items()
+            },
+        }
+    return notes.build_tags(values)
+
+
+def _walk_attempts(export: _TestExport) -> Iterator[_Attempt]:
+    for case_id, case in export.test.cases.items():
+        stored_case = export.stored_cases[case_id]
+        for index, record in enumerate(case.attempts):
+            yield _Attempt(
+                case_id=case_id,
+                case=case,
+                index=index,
+                record=record,
+                stored_inputs=stored_case.get("inputs"),
+                stored_expected_output=stored_case.get("expected_output"),
+                stored_output=stored_case["attempts"][index].get("output"),
+            )
+
+
+def _log_assessments(trace_id: str, attempt: _Attempt, *, child_run_id: str) -> None:
+    """Log one attempt's results on its trace. The run id in the metadata is
+    what makes MLflow show them as that run's evaluation."""
+    metadata = {AssessmentMetadataKey.SOURCE_RUN_ID: child_run_id}
+
+    def source(source_id: str) -> AssessmentSource:
+        return AssessmentSource(
+            source_type=AssessmentSourceType.CODE, source_id=source_id
+        )
+
+    for name, result in attempt.record.results.items():
+        evaluator = source(result.evaluator.name)
+        mlflow.log_feedback(
+            trace_id=trace_id,
+            name=name,
+            value=result.value,
+            rationale=None if result.reason is None else str(result.reason),
+            source=evaluator,
+            metadata=metadata,
+        )
+        if result.verdict is not None and result.is_score:
+            mlflow.log_feedback(
+                trace_id=trace_id,
+                name=f"{name}.passed",
+                value=result.verdict,
+                rationale=f"{result.value} against a bar of {result.bar}",
+                source=evaluator,
+                metadata=metadata,
+            )
+    for error in attempt.record.errors:
+        if error.evaluator is None:
+            continue
+        # An error rather than a value, so that MLflow's averages leave it out.
+        mlflow.log_feedback(
+            trace_id=trace_id,
+            name=error.evaluator,
+            error=AssessmentError(
+                error_code="EVALUATOR_ERROR", error_message=str(error.message)
+            ),
+            source=source(error.evaluator),
+            metadata=metadata,
+        )
+    mlflow.log_feedback(
+        trace_id=trace_id,
+        name="evaltrack.attempt_passed",
+        value=attempt.record.outcome == "passed",
+        source=source("evaltrack"),
+        metadata=metadata,
+    )
+    if attempt.stored_expected_output is not None:
+        mlflow.log_expectation(
+            trace_id=trace_id,
+            name="expected_output",
+            value=attempt.stored_expected_output,
+            source=source("evaltrack"),
+            metadata=metadata,
+        )
+
+
+def _compute_metrics(test: RecordedTest) -> dict[str, float]:
+    """A test's counts, rates and per-result means. A rate with nothing to
+    divide by is left out."""
+    cases = list(test.cases.values())
+    attempts = [attempt for case in cases for attempt in case.attempts]
+    cases_passed = sum(case.outcome == "passed" for case in cases)
+    attempts_passed = sum(attempt.outcome == "passed" for attempt in attempts)
+    metrics: dict[str, float] = {
+        "cases": len(cases),
+        "cases_passed": cases_passed,
+        "attempts": len(attempts),
+        "attempts_passed": attempts_passed,
+    }
+    if cases:
+        metrics["case_pass_rate"] = cases_passed / len(cases)
+    if attempts:
+        metrics["attempt_pass_rate"] = attempts_passed / len(attempts)
+    values: dict[str, list[float]] = {}
+    for attempt in attempts:
+        for name, result in attempt.results.items():
+            values.setdefault(name, []).append(float(result.value))
+    for name, of_result in values.items():
+        metrics[f"{name}/mean"] = sum(of_result) / len(of_result)
+    return metrics
+
+
+def _is_finished(run: Run) -> bool:
+    return run.info.status == RunStatus.to_string(RunStatus.FINISHED)
+
+
+def _batched(ids: list[str]) -> Iterator[list[str]]:
+    for start in range(0, len(ids), _TRACE_BATCH):
+        yield ids[start : start + _TRACE_BATCH]
+
+
+def _read_all_pages(
+    search: Callable[[str | None], Any], *, read: Callable[[Any], _Page]
+) -> list[_Page]:
+    """Every result of a paged MLflow search. `search` takes the page token."""
+    found: list[_Page] = []
+    token: str | None = None
+    while True:
+        page = search(token)
+        found.extend(read(item) for item in page)
+        token = page.token
+        if not token:
+            return found
+
+
+def _build_run_url(tracking_uri: str, run: Run) -> str | None:
+    """The run's page on a tracking server, without the URI's credentials. None
+    for a URI that is not a server's, such as a database."""
+    try:
+        parts = urlsplit(tracking_uri)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or host is None:
+        return None
+    base = f"{parts.scheme}://{host}{'' if port is None else f':{port}'}"
+    base += parts.path.rstrip("/")
+    return f"{base}/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}"

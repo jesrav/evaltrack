@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Experimental: `evaltrack export --to mlflow`, which copies a recorded run into an MLflow
+  experiment. Each test becomes a run and each attempt a trace, with the results as feedback. The
+  evaltrack repository stays the source of truth. Needs the new `mlflow` extra. See
+  [Exporting to MLflow](https://evaltrack.jesravnbol.dk/latest/mlflow/).
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
