@@ -50,6 +50,7 @@ RUN_ID_TAG = "evaltrack.run_id"
 
 _TRACKING_URI_ENV = "MLFLOW_TRACKING_URI"
 _ASYNC_TRACES_ENV = "MLFLOW_ENABLE_ASYNC_TRACE_LOGGING"
+_QUIET_LINKS_ENV = "MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT"
 _MANAGED_ENV = (_TRACKING_URI_ENV, _ASYNC_TRACES_ENV)
 
 # MLflow's limits on a tag. Its own truncation depends on an environment
@@ -98,6 +99,16 @@ class MlflowExporter:
             ExportError: when MLflow refuses a write. What was written until
                 then stays, unfinished, and the next export replaces it.
         """
+        # MLflow prints two lines of links to stdout for each run it finishes on
+        # a server. The caller gets the one link that matters in the result.
+        links_before = os.environ.get(_QUIET_LINKS_ENV)
+        os.environ[_QUIET_LINKS_ENV] = "true"
+        try:
+            return self._export(run, source=source)
+        finally:
+            _restore_env(_QUIET_LINKS_ENV, links_before)
+
+    def _export(self, run: RunRecord, *, source: RunSource) -> ExportResult:
         with self._step("opening the experiment"):
             experiment_id = self._open_experiment()
         with self._step("looking for an earlier export"):
@@ -199,7 +210,10 @@ class MlflowExporter:
         return len(attempts)
 
     def _write_trace(self, attempt: "_Attempt", *, export: "_TestExport") -> str:
-        start_ns = export.started_ms * 1_000_000
+        # The record holds no start time for an attempt. A millisecond apart,
+        # in the order the record has them, so that MLflow, which sorts by
+        # time, keeps a case's attempts together and in order.
+        start_ns = (export.started_ms + attempt.position) * 1_000_000
         duration = attempt.record.task_duration
         task_errors = [
             str(error.message)
@@ -374,6 +388,8 @@ class _Attempt:
     case_id: str
     case: CaseRecord
     index: int
+    position: int
+    """Where the attempt comes among all of the test's attempts."""
     record: AttemptRecord
     stored_inputs: Any
     stored_expected_output: Any
@@ -456,13 +472,16 @@ def _build_test_tags(export: _TestExport, *, notes: _Notes) -> dict[str, str]:
 
 
 def _walk_attempts(export: _TestExport) -> Iterator[_Attempt]:
+    position = 0
     for case_id, case in export.test.cases.items():
         stored_case = export.stored_cases[case_id]
         for index, record in enumerate(case.attempts):
+            position += 1
             yield _Attempt(
                 case_id=case_id,
                 case=case,
                 index=index,
+                position=position - 1,
                 record=record,
                 stored_inputs=stored_case.get("inputs"),
                 stored_expected_output=stored_case.get("expected_output"),

@@ -359,6 +359,40 @@ def test_every_attempt_of_a_rerun_case_is_exported(
     assert (metrics["cases"], metrics["cases_passed"]) == (1, 1)
 
 
+def test_the_attempts_of_a_test_are_timed_in_the_order_of_the_record(
+    exporter: MlflowExporter, exported: ReadBack
+) -> None:
+    """MLflow lists traces by time, so the times are what keeps a case's
+    attempts together and in order there."""
+    first = make_round(
+        attempts=[
+            make_attempt("a", assertions={"ok": False}),
+            make_attempt("b", assertions={"ok": False}),
+        ]
+    )
+    rerun = make_round(
+        attempts=[
+            make_attempt("a", assertions={"ok": True}),
+            make_attempt("b", assertions={"ok": True}),
+        ]
+    )
+    run = record_run(
+        {NODEID: [first, rerun]}, settings={NODEID: MarkerSettings(flake_reruns=1)}
+    )
+
+    exporter.export(run, source=RunSource())
+
+    by_time = sorted(
+        exported().read_traces("test_answers"),
+        key=lambda trace: trace.info.timestamp_ms,
+    )
+    assert [
+        (trace.info.tags["evaltrack.case_id"], trace.info.tags["evaltrack.attempt"])
+        for trace in by_time
+    ] == [("a", "0"), ("a", "1"), ("b", "0"), ("b", "1")]
+    assert len({trace.info.timestamp_ms for trace in by_time}) == 4
+
+
 def test_every_repeat_of_a_case_is_exported(
     exporter: MlflowExporter, exported: ReadBack
 ) -> None:
