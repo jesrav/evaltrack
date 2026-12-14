@@ -59,15 +59,15 @@ def test_export_of_a_run_file_writes_the_run_and_its_report(
 
     assert result.code == 0
     export = read_export(mlflow_tracking_uri, experiment)
-    assert export.parent.data.tags["evaltrack.run_id"] == run_file.run_id
-    assert list(export.children) == ["test_x"]
+    assert export.evaltrack_tags["evaltrack.run_id"] == run_file.run_id
+    assert len(export.read_traces()) == 1
     stored = export.read_artifact("evaltrack/run.json", into=tmp_path / "read")
     assert parse_run_json(stored).id == run_file.run_id
     report = export.read_artifact("evaltrack/report.html", into=tmp_path / "read")
     assert embedded_run(embedded_report_json(report.decode()))["id"] == run_file.run_id
     assert result.out_lines == [
         f"exported run {run_file.run_id} to mlflow experiment {experiment!r} as "
-        f"run {export.parent.info.run_id} (1 attempts)"
+        f"run {export.run.info.run_id} (1 attempts)"
     ]
     assert mlflow_tracking_uri not in result.out + result.err, (
         "a tracking URI can hold a credential, so it is never printed"
@@ -95,7 +95,7 @@ def test_export_again_says_the_run_is_already_there(
 
     assert result.code == 0, "a run that is already there is not a failure"
     assert "already" in result.out and run_file.run_id in result.out
-    assert len(read_runs(mlflow_tracking_uri, experiment)) == 2
+    assert len(read_runs(mlflow_tracking_uri, experiment)) == 1
 
 
 def test_no_report_leaves_the_report_out(
@@ -146,7 +146,7 @@ def test_the_tracking_uri_falls_back_to_the_environment(
     )
 
     assert result.code == 0
-    assert read_export(mlflow_tracking_uri, experiment).parent is not None
+    assert read_export(mlflow_tracking_uri, experiment).run.info.status == "FINISHED"
 
 
 def test_export_by_run_id_reads_the_named_repository(
@@ -171,7 +171,7 @@ def test_export_by_run_id_reads_the_named_repository(
     )
 
     assert result.code == 0
-    tags = read_export(mlflow_tracking_uri, experiment).parent.data.tags
+    tags = read_export(mlflow_tracking_uri, experiment).evaltrack_tags
     assert tags["evaltrack.run_id"] == run_id
     assert "evaltrack.ref" not in tags
 
@@ -203,7 +203,7 @@ def test_export_by_ref_takes_the_tip_and_tags_the_ref_and_its_pr(
     )
 
     assert result.code == 0
-    tags = read_export(mlflow_tracking_uri, experiment).parent.data.tags
+    tags = read_export(mlflow_tracking_uri, experiment).evaltrack_tags
     assert tags["evaltrack.run_id"] == newer
     assert (tags["evaltrack.ref"], tags["evaltrack.pr"]) == ("pr/12", "12")
 

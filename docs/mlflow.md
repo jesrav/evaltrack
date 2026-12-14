@@ -45,36 +45,56 @@ evaltrack export --to mlflow --ref pr/482 --remote --experiment evals/my-project
 
 ## What it writes
 
+One evaltrack run becomes one MLflow run.
+
 | evaltrack          | MLflow                                                                        |
 | ------------------ | ----------------------------------------------------------------------------- |
 | The run            | A run named after the run id, with the commit, the labels and the ref as tags |
-| A test             | A child run named after the test function, with the test's metrics            |
-| An attempt         | A trace linked to the test's run, with the case's inputs and the output       |
+| A test             | Tags and metrics on the run, under the test's name                            |
+| An attempt         | A trace linked to the run, with the case's inputs and the output              |
 | A result           | Feedback on the trace, with the reason as its rationale                       |
 | An expected output | An `expected_output` expectation on the trace                                 |
 
-The run file is stored on the parent run as the artifact `evaltrack/run.json`. The run's
+The run file is stored on the run as the artifact `evaltrack/run.json`. The run's
 [HTML report](./cli.md#evaltrack-report) is stored beside it as `evaltrack/report.html`, unless you
 pass `--no-report`.
 
-Every tag starts with `evaltrack.`. The parent run has `evaltrack.run_id`, and each test's run has
-`evaltrack.nodeid`, `evaltrack.outcome` and the marker's settings.
+A test goes by the name of its test function. If two tests of the run have the same function name,
+each goes by its node ID, with `/` in place of `::`. MLflow accepts only some characters in a tag
+key or a metric name, so any other character becomes `_`, and the command prints a warning.
+
+Tags on the run. Every tag starts with `evaltrack.`:
+
+- `evaltrack.run_id`, the commit, the labels and the ref.
+- `evaltrack.outcome`, which is `failed` if a test failed or errored, and `passed` if not.
+- `evaltrack.test.<test>.outcome` for each test. A test with no attempts has no trace, so this tag
+  is where you see it.
+- `evaltrack.test.<test>.errors` for a test with errors that belong to no single case, one error per
+  line.
+
+Metrics on the run. evaltrack calculates them from the run, and a boolean result counts as 0 or 1:
+
+- `tests`, `cases` and `attempts`, each with a `_passed` count and a pass rate, such as
+  `tests_passed` and `test_pass_rate`.
+- For each test: `<test>/passed`, `<test>/case_pass_rate`, `<test>/attempt_pass_rate`, and
+  `<test>/<result>/mean` for each result.
 
 A trace here is a container for the results of one attempt. It is not a trace of your application. A
-case with three attempts has three traces, numbered by the `evaltrack.attempt` tag. This includes
-the failed attempt of a case that passed on a [flake rerun](./flakiness.md).
+case with three attempts has three traces. This includes the failed attempt of a case that passed on
+a [flake rerun](./flakiness.md). The traces start one millisecond apart, in the order of the run, so
+MLflow lists them in that order. The tags of a trace give the test's node ID and outcome, the case,
+the attempt and the marker's settings.
 
 Feedback on a trace:
 
 - Each result, under its own name, with the evaluator as the source.
 - `<name>.passed` for a score that has a bar, which says whether the score reached it.
 - `evaltrack.attempt_passed`, the verdict on the attempt.
+- `evaltrack.test`, `evaltrack.case` and `evaltrack.attempt`, which say what the trace is. MLflow
+  shows feedback as columns in its table of traces, so these identify each row. The attempt number
+  starts at 1 here. The `evaltrack.attempt` tag starts at 0, as the run file does.
 - An evaluator that raised, as feedback with an error and no value, so that it stays out of MLflow's
   averages. A task that raised sets the status of the trace to error.
-
-Metrics on a test's run: `cases`, `cases_passed`, `case_pass_rate`, `attempts`, `attempts_passed`,
-`attempt_pass_rate`, and `<name>/mean` for each result. evaltrack calculates them from the run. A
-boolean result counts as 0 or 1.
 
 ## Exporting a run again
 
