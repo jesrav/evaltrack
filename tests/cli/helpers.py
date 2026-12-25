@@ -19,6 +19,7 @@ from evaltrack.cli import main
 from evaltrack.core.recorder import EvalRecorder
 from evaltrack.core.run_context import RunContext
 from evaltrack.core.run_record import dump_run_json
+from evaltrack.exporters.registry import EntryPointSource, installed_entry_points
 from evaltrack.repositories import open_repository
 
 from ..factories import make_eval_run, make_round
@@ -38,16 +39,20 @@ class CliResult:
         return [line for line in self.out.splitlines() if line.strip()]
 
 
-def run_cli(argv: list[str]) -> CliResult:
+def run_cli(
+    argv: list[str], *, exporters: EntryPointSource = installed_entry_points
+) -> CliResult:
     """Run one CLI invocation and capture what it exited with and printed.
 
     Only for arguments that reach `main`'s own handling. An argparse-level
     rejection raises SystemExit instead of returning, so those tests use
     `pytest.raises(SystemExit)` with capsys.
+
+    `exporters` stands in for the installed exporter plugins.
     """
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
-        code = main(argv)
+        code = main(argv, exporter_entry_points=exporters)
     return CliResult(code, out.getvalue(), err.getvalue())
 
 

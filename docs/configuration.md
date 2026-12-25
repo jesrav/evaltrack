@@ -44,6 +44,10 @@ pr_url_template = "https://github.com/OWNER/REPO/pull/{pr}"
 | `remote`          | unset          | the shared repository, which holds `baseline` and the mainline: default target for `push`/`promote`, the dashboard's **Remote** mount |
 | `pr_url_template` | unset          | `http(s)` URL template with a `{pr}` placeholder, used as a PR ref's link target                                                      |
 
+An exporter plugin has a table of its own, `[tool.evaltrack.export.<exporter>]`, for
+[`evaltrack export --to`](./cli.md#evaltrack-export). Each plugin decides which keys its table
+takes, and every value is a string.
+
 ## Pytest options
 
 | option                                 | kind     | meaning                                                                                      |

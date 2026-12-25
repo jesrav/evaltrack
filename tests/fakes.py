@@ -1,10 +1,19 @@
 """Fakes that tests inject in place of a real object."""
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 
+from evaltrack.core.run_record import RunRecord
+from evaltrack.exporters import (
+    ExportError,
+    ExportResult,
+    ExportSettingsError,
+    RunSource,
+)
 from evaltrack.repositories import RunRepository
 from evaltrack.repositories.store import ObjectNotFoundError, ObjectStore
 
@@ -78,3 +87,52 @@ def mount_fake_azure(monkeypatch: pytest.MonkeyPatch, store: ObjectStore) -> str
 
     monkeypatch.setattr(azure, "open_from_url", open_from_url)
     return "azure://x"
+
+
+@dataclass
+class FakeExporter:
+    """An exporter that keeps what it was asked to export, and answers with
+    `result` or raises `refusal`."""
+
+    settings: dict[str, str] = field(default_factory=dict[str, str])
+    exported: list[tuple[RunRecord, RunSource]] = field(
+        default_factory=list[tuple[RunRecord, RunSource]]
+    )
+    result: ExportResult = ExportResult(
+        platform_run_id="copy-1", created=True, attempts=1
+    )
+    refusal: ExportError | None = None
+    settings_refusal: ExportSettingsError | None = None
+
+    def create(self, settings: Mapping[str, str]) -> "FakeExporter":
+        """The plugin's factory. It keeps the settings it was made from."""
+        if self.settings_refusal is not None:
+            raise self.settings_refusal
+        self.settings = dict(settings)
+        return self
+
+    def export(self, run: RunRecord, *, source: RunSource) -> ExportResult:
+        if self.refusal is not None:
+            raise self.refusal
+        self.exported.append((run, source))
+        return self.result
+
+
+@dataclass(frozen=True)
+class FakeEntryPoint:
+    """An entry point of the exporter group that loads `loads`, or raises it."""
+
+    name: str
+    loads: object
+    value: str = "fake_plugin:create"
+
+    def load(self) -> Any:
+        if isinstance(self.loads, Exception):
+            raise self.loads
+        return self.loads
+
+
+def plugins(**by_name: object) -> Callable[[], list[FakeEntryPoint]]:
+    """The installed exporter plugins, as the registry reads them: what each
+    name loads, or the exception its import raises."""
+    return lambda: [FakeEntryPoint(name, loads) for name, loads in by_name.items()]

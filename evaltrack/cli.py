@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NoReturn
 
 from pydantic import ValidationError
 
@@ -36,7 +37,15 @@ from evaltrack.core.run_record import (
     dump_run_json,
     parse_run_json,
 )
-from evaltrack.report.page import collect_report_data, render_report
+from evaltrack.exporters import (
+    ExportError,
+    ExportResult,
+    ExportSettingsError,
+    RunSource,
+    load_exporter,
+)
+from evaltrack.exporters.registry import EntryPointSource, installed_entry_points
+from evaltrack.report.page import ReportData, collect_report_data, render_report
 from evaltrack.repositories import (
     RunRepository,
     RunSummary,
@@ -60,10 +69,19 @@ _ISSUES_URL = "https://github.com/jesrav/evaltrack/issues"
 # --- entry point ---
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    exporter_entry_points: EntryPointSource = installed_entry_points,
+) -> int:
     """Run one invocation and return the exit code ([`docs/cli.md`][exit-codes] lists
-    them)."""
+    them).
+
+    `exporter_entry_points` gives the exporter plugins `export --to` can name.
+    The default is the installed ones.
+    """
     args = _build_parser().parse_args(argv)
+    args.exporter_entry_points = exporter_entry_points
     try:
         # Every subparser stores its handler, and the parser refuses a session
         # with none.
@@ -258,13 +276,59 @@ def _build_parser() -> argparse.ArgumentParser:
 
     export = sub.add_parser(
         "export",
-        help="Print a recorded run as JSON.",
+        help="Print a recorded run as JSON, or copy it to another platform.",
         allow_abbrev=False,
+        description=(
+            "Print a recorded run as JSON. With --to, copy the run to another "
+            "platform instead (experimental). The repository stays the source "
+            "of truth, and the platform gets a copy that includes the inputs "
+            "and outputs of every case. An exporter is a plugin, which ships "
+            "with evaltrack or is installed beside it."
+        ),
     )
-    export.set_defaults(func=_cmd_export)
-    export.add_argument("run_id", help="The run id (ULID) to export.")
+    # What the run is named by depends on --to, so the command checks it and
+    # refuses through the parser, as argparse's own refusals go.
+    export.set_defaults(func=_cmd_export, usage_error=export.error)
+    export.add_argument(
+        "run_id", nargs="?", default=None, help="The run id (ULID) to export."
+    )
     _add_repository_flags(
-        export, required=True, url_help="Repository path or URL the run lives in."
+        export, required=False, url_help="Repository path or URL the run lives in."
+    )
+    export.add_argument(
+        "--to",
+        dest="platform",
+        metavar="EXPORTER",
+        default=None,
+        help="Copy the run to a platform instead of printing it, with the "
+        "installed exporter plugin of this name.",
+    )
+    export.add_argument(
+        "--ref",
+        default=None,
+        help="With --to: export the run this ref points at, for example pr/123.",
+    )
+    export.add_argument(
+        "--run-file",
+        type=Path,
+        default=None,
+        help="With --to: export the run in this run JSON file. No repository is read.",
+    )
+    export.add_argument(
+        "--set",
+        dest="settings",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="With --to: one setting of the exporter, such as experiment=evals. "
+        "Repeat it for more. It wins over the same key in the "
+        "[tool.evaltrack.export.<exporter>] table.",
+    )
+    export.add_argument(
+        "--no-report",
+        action="store_true",
+        default=False,
+        help="With --to: do not store the run's HTML report beside the copy.",
     )
 
     report = sub.add_parser(
@@ -559,7 +623,66 @@ def _cmd_refs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _find_export_usage_problem(args: argparse.Namespace) -> str | None:
+    """What is wrong with the way `export` was called, or None."""
+    names_repository = args.repository_url is not None or args.local or args.remote
+    needs_repository = "one of the arguments --repository --local --remote is required"
+    if args.platform is None:
+        only_with_to = {
+            "--ref": args.ref is not None,
+            "--run-file": args.run_file is not None,
+            "--set": bool(args.settings),
+            "--no-report": args.no_report,
+        }
+        given = [flag for flag, is_given in only_with_to.items() if is_given]
+        if given:
+            return f"{', '.join(given)} only apply with --to. Pass --to or drop them."
+        if args.run_id is None:
+            return "the following arguments are required: run_id"
+        return None if names_repository else needs_repository
+    named = [args.run_id is not None, args.ref is not None, args.run_file is not None]
+    if sum(named) != 1:
+        return "name one run to export: a run id, --ref or --run-file"
+    if args.run_file is not None and names_repository:
+        return (
+            "--run-file reads the run from the file, so it takes no "
+            "--repository, --local or --remote."
+        )
+    if args.run_file is None and not names_repository:
+        return needs_repository
+    for pair in args.settings:
+        key, equals, _ = pair.partition("=")
+        if not equals or not key.strip():
+            # Only the key is echoed: the value can be a URL with a credential.
+            return f"--set takes KEY=VALUE, and got {key!r} with no value"
+    return None
+
+
+def _refuse_usage(args: argparse.Namespace, message: str) -> NoReturn:
+    """End the command as argparse ends one it refuses: usage, the message and
+    exit code 2."""
+    args.usage_error(message)
+    raise AssertionError("the parser exits on an error")
+
+
+def _collect_exporter_settings(
+    args: argparse.Namespace, config: EvaltrackConfig
+) -> dict[str, str]:
+    """The exporter's table of the config, with the command's `--set` pairs on
+    top."""
+    settings = dict(config.export.get(args.platform, {}))
+    for pair in args.settings:
+        key, _, value = pair.partition("=")
+        settings[key.strip()] = value
+    return settings
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
+    problem = _find_export_usage_problem(args)
+    if problem is not None:
+        _refuse_usage(args, problem)
+    if args.platform is not None:
+        return _export_to_platform(args)
     target = _open_target_repository(args)
     run = target.repository.load_run(args.run_id)
     if run is None:
@@ -568,6 +691,70 @@ def _cmd_export(args: argparse.Namespace) -> int:
         return 1
     print(dump_run_json(run).decode())
     return 0
+
+
+def _export_to_platform(args: argparse.Namespace) -> int:
+    config = load_config()
+    # Loaded here, so the other commands neither need a plugin nor pay for one.
+    create = load_exporter(args.platform, entry_points=args.exporter_entry_points)
+    try:
+        # Before the run is read, so settings that do not add up cost nothing.
+        exporter = create(_collect_exporter_settings(args, config))
+    except ExportSettingsError as exc:
+        _refuse_usage(args, f"--to {args.platform}: {exc}")
+    except ExportError as exc:
+        print(f"export: {exc}", file=sys.stderr)
+        return 1
+    pr = None
+    if args.run_file is not None:
+        run = _read_run_file(args.run_file)
+        target = None
+    else:
+        target = _open_target_repository(args, config=config)
+        try:
+            run = _load_run(target, run_id=args.run_id, ref=args.ref)
+        except _RunNotFound as exc:
+            print(f"export: {exc}", file=sys.stderr)
+            return 1
+        if args.ref is not None:
+            tip = target.repository.get_ref(args.ref)
+            pr = None if tip is None else tip.pr
+    report_html = None
+    if not args.no_report:
+        # Rendered before anything is written, so a report that cannot be
+        # built leaves no half of an export behind.
+        report_html = render_report(
+            _collect_report(run, target=target, config=config, via_ref=args.ref)
+        )
+
+    try:
+        result = exporter.export(
+            run, source=RunSource(ref=args.ref, pr=pr, report_html=report_html)
+        )
+    except ExportError as exc:
+        # The platform turning the run away is a defined outcome, so exit 1.
+        print(f"export: {exc}", file=sys.stderr)
+        return 1
+    for warning in result.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    print(_describe_export(run, exporter=args.platform, result=result))
+    return 0
+
+
+def _describe_export(run: RunRecord, *, exporter: str, result: ExportResult) -> str:
+    """One line on what the export did."""
+    where = _printable(exporter)
+    if result.created:
+        line = (
+            f"exported run {run.id} to {where} as run {result.platform_run_id} "
+            f"({result.attempts} attempts)"
+        )
+    else:
+        line = (
+            f"run {run.id} is already in {where} as run "
+            f"{result.platform_run_id}, so nothing was written"
+        )
+    return line if result.url is None else f"{line}: {result.url}"
 
 
 class _RunNotFound(Exception):
@@ -628,6 +815,32 @@ def _open_remote(
     return repository
 
 
+def _collect_report(
+    run: RunRecord,
+    *,
+    target: _OpenedRepository | None,
+    config: EvaltrackConfig,
+    via_ref: str | None,
+) -> ReportData:
+    """What a report of `run` embeds. `target` is the repository the run was
+    read from, None for a run file. A mainline that was not read is a warning."""
+    data = collect_report_data(
+        None if target is None else target.repository,
+        run,
+        remote=_open_remote(config, run_source=target),
+        via_ref=via_ref,
+        pr_url_template=config.pr_url_template,
+    )
+    if data.mainline_error is not None:
+        # The page carries the same reason, for a reader who never sees stderr.
+        print(
+            "warning: the report has no history and no comparison against the "
+            f"mainline: {data.mainline_error}",
+            file=sys.stderr,
+        )
+    return data
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     if args.run_file is not None:
         if args.repository_url is not None or args.local or args.remote:
@@ -647,20 +860,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             # A missing run is a defined outcome, so the exit code is 1.
             print(f"report: {exc}", file=sys.stderr)
             return 1
-    data = collect_report_data(
-        None if target is None else target.repository,
-        subject,
-        remote=_open_remote(config, run_source=target),
-        via_ref=args.ref,
-        pr_url_template=config.pr_url_template,
-    )
-    if data.mainline_error is not None:
-        # The page carries the same reason, for a reader who never sees stderr.
-        print(
-            "warning: the report has no history and no comparison against the "
-            f"mainline: {data.mainline_error}",
-            file=sys.stderr,
-        )
+    data = _collect_report(subject, target=target, config=config, via_ref=args.ref)
     html = render_report(data, inline_limit=None if args.full else INLINE_VALUE_BYTES)
     if args.output == "-":
         sys.stdout.write(html)

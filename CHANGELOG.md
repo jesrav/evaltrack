@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Experimental: `evaltrack export --to <exporter>`, which copies a recorded run to another platform.
+  The evaltrack repository stays the source of truth. An exporter is a plugin that evaltrack finds
+  through the `evaltrack.exporters` entry point group, so a package of your own can add one. Its
+  settings come from `[tool.evaltrack.export.<exporter>]` and from `--set KEY=VALUE`. See
+  [Writing an exporter](https://evaltrack.jesravnbol.dk/latest/exporters/).
+- `FAILING_OUTCOMES` and `dump_run_json` are exported from the package root, for code that reads a
+  run, such as an exporter.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

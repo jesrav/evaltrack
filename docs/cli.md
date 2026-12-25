@@ -49,9 +49,26 @@ against them.
 Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The
 same data is available in Python. See [Reading runs from Python].
 
-**Exit codes:** `0` when the run was exported. `1` when the named repository does not hold the run,
-and the error names that repository. `2` when no repository is named. Only `report` shares
-[`1`](#exit-codes), so a script can act on the missing run alone.
+With `--to <exporter>`, the command copies the run to another platform and prints one line that says
+what it did. This is experimental. The run comes from a repository by its id or by `--ref`, or from
+a run file with `--run-file`.
+
+`--to` takes the name of an exporter. evaltrack ships none: an exporter is a plugin, a package you
+install beside evaltrack. [Writing an exporter](./exporters.md) covers making your own.
+
+The exporter's settings come from its table in `pyproject.toml`,
+`[tool.evaltrack.export.<exporter>]`. `--set KEY=VALUE` sets one for this call and wins over the
+table. Each exporter decides which settings it takes.
+
+```bash
+evaltrack export --to myplatform --run-file run.json --set project=evals
+```
+
+**Exit codes:** `0` when the run was exported, or when the platform already holds it. `1` when the
+named repository does not hold the run, and the error names that repository. Also `1` when the
+platform refuses the run, and the error names the step that failed. `2` when no repository is named,
+when the flags or the exporter's settings do not add up, or when no installed exporter has the name.
+Only `report` shares [`1`](#exit-codes), so a script can act on that outcome alone.
 
 ## evaltrack report
 
@@ -99,8 +116,8 @@ carries an **Exit codes** note.
 | `70` | A bug in evaltrack, printed with its traceback                         |
 
 Only [`export`](#evaltrack-export) and [`report`](#evaltrack-report) exit `1` today, for a run or
-ref the repository does not hold. Please [report a `70`](https://github.com/jesrav/evaltrack/issues)
-with the traceback.
+ref the repository does not hold. `export --to` also exits `1` when the platform refuses the run.
+Please [report a `70`](https://github.com/jesrav/evaltrack/issues) with the traceback.
 
 ---
 

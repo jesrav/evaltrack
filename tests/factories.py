@@ -32,11 +32,13 @@ from evaltrack.core.eval_round import (
     RoundAttempt,
     RoundErrorRecord,
 )
+from evaltrack.core.recorder import EvalRecorder
 from evaltrack.core.results import (
     EvaluatorInfo,
     EvaluatorResult,
     RunnerInfo,
 )
+from evaltrack.core.run_context import RunContext
 from evaltrack.core.run_record import (
     RUN_SCHEMA_VERSION,
     AttemptOutcome,
@@ -47,6 +49,7 @@ from evaltrack.core.run_record import (
     RecordedBy,
     RecordedTest,
     RunRecord,
+    TestOutcome,
 )
 from evaltrack.translators.pydantic_evals import TRANSLATOR
 
@@ -195,6 +198,38 @@ def make_repeat_round(
             for i, ok in enumerate(passes, 1)
         ],
     )
+
+
+def record_run(
+    rounds: dict[str, list[EvalRound]],
+    *,
+    settings: dict[str, MarkerSettings] | None = None,
+    outcomes: dict[str, TestOutcome] | None = None,
+    context: RunContext | None = None,
+) -> RunRecord:
+    """A run as the recorder stores it, from each test's rounds in the order
+    they ran. A second round is a rerun of the first.
+
+    For a test of what reads a whole stored run, where the counts, outcomes and
+    bars have to agree the way a real session leaves them. `settings` holds a
+    test's marker by nodeid. `outcomes` holds pytest's outcome, and a nodeid
+    that is only there is a test that recorded no eval. A test's file is the
+    part of its nodeid before the first `::`.
+    """
+    recorder = EvalRecorder(context)
+    for nodeid, of_test in rounds.items():
+        for index, eval_round in enumerate(of_test):
+            recorder.add_round(
+                nodeid,
+                eval_round,
+                continuing=index > 0,
+                settings=(settings or {}).get(nodeid),
+            )
+    for nodeid, outcome in (outcomes or {}).items():
+        recorder.set_test_outcome(nodeid, outcome)
+    for nodeid in {**rounds, **(outcomes or {})}:
+        recorder.set_test_file(nodeid, nodeid.partition("::")[0])
+    return recorder.to_run_record()
 
 
 def translate_report(report: EvaluationReport) -> EvalRound:

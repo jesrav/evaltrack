@@ -95,7 +95,29 @@ _BAD_CONFIGS = [
     # An ignored misspelled key makes the store it names look like it lost
     # its runs.
     pytest.param("[tool.evaltrack]\nlocl = './.evaltrack'\n", "locl", id="unknown-key"),
+    # A setting reaches a plugin as text, so a number has to be quoted.
+    pytest.param(
+        "[tool.evaltrack.export.mine]\nport = 5000\n",
+        "export.mine.port",
+        id="exporter-setting-that-is-not-text",
+    ),
 ]
+
+
+def test_each_exporter_has_a_table_of_settings_with_keys_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """The table's keys are the plugin's, so the config refuses none of them."""
+    _write_pyproject(
+        tmp_path,
+        '[tool.evaltrack.export.mine]\nanything = "goes"\n'
+        '[tool.evaltrack.export.other]\nsite = "eu"\n',
+    )
+
+    assert load_config(tmp_path).export == {
+        "mine": {"anything": "goes"},
+        "other": {"site": "eu"},
+    }
 
 
 @pytest.mark.parametrize(("body", "expected_message"), _BAD_CONFIGS)
