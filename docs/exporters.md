@@ -99,7 +99,8 @@ top. Every value is a string.
   silently ignored.
 - Take no credentials as settings, because `pyproject.toml` is committed. Read them from the
   environment, or let the platform's SDK find them.
-- Do not write to the platform. The command calls the factory before it reads the run.
+- Create nothing on the platform in the factory, such as a project. The command calls the factory
+  before it looks up the run, so the run may turn out not to exist. Do all writing in `export`.
 
 ## The exporter
 
