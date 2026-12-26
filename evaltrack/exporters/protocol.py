@@ -48,7 +48,7 @@ class RunSource(BaseModel):
 
 
 class ExportResult(BaseModel):
-    """What one export did.
+    """The result of one export.
 
     Attributes:
         platform_run_id: The platform's own id for the copy of the run.
@@ -57,8 +57,8 @@ class ExportResult(BaseModel):
         created: False when the platform already held the run, so nothing was
             written.
         attempts: The attempts this call wrote. 0 when `created` is False.
-        warnings: What was changed on the way, such as a value cut to the
-            platform's length limit.
+        warnings: The values the exporter changed to fit the platform, such as
+            a value cut to the platform's length limit.
     """
 
     model_config = ConfigDict(frozen=True)

@@ -698,7 +698,7 @@ def _export_to_platform(args: argparse.Namespace) -> int:
     # Loaded here, so the other commands neither need a plugin nor pay for one.
     create = load_exporter(args.platform, entry_points=args.exporter_entry_points)
     try:
-        # Before the run is read, so settings that do not add up cost nothing.
+        # Before the run is read, so invalid settings fail before any work is done.
         exporter = create(_collect_exporter_settings(args, config))
     except ExportSettingsError as exc:
         _refuse_usage(args, f"--to {args.platform}: {exc}")

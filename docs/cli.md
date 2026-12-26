@@ -49,9 +49,9 @@ against them.
 Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The
 same data is available in Python. See [Reading runs from Python].
 
-With `--to <exporter>`, the command copies the run to another platform and prints one line that says
-what it did. This is experimental. The run comes from a repository by its id or by `--ref`, or from
-a run file with `--run-file`.
+With `--to <exporter>`, the command copies the run to another platform and prints one line with the
+result. This is experimental. The run comes from a repository by its id or by `--ref`, or from a run
+file with `--run-file`.
 
 `--to` takes the name of an exporter. evaltrack ships none: an exporter is a plugin, a package you
 install beside evaltrack. [Writing an exporter](./exporters.md) covers making your own.
@@ -67,7 +67,7 @@ evaltrack export --to myplatform --run-file run.json --set project=evals
 **Exit codes:** `0` when the run was exported, or when the platform already holds it. `1` when the
 named repository does not hold the run, and the error names that repository. Also `1` when the
 platform refuses the run, and the error names the step that failed. `2` when no repository is named,
-when the flags or the exporter's settings do not add up, or when no installed exporter has the name.
+when the flags or the exporter's settings are invalid, or when no installed exporter has the name.
 Only `report` shares [`1`](#exit-codes), so a script can act on that outcome alone.
 
 ## evaltrack report
