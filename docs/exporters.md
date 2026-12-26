@@ -81,36 +81,36 @@ def create(settings: Mapping[str, str]) -> MyPlatformExporter:
     return MyPlatformExporter(settings["project"])
 ```
 
-With the package installed, the command finds it:
+With the package installed, you can run:
 
 ```bash
 evaltrack export --to myplatform --run-file run.json --set project=evals
 ```
 
-## The factory
-
-The settings are the plugin's table in `pyproject.toml`, `[tool.evaltrack.export.<name>]`, with the
-command's `--set KEY=VALUE` pairs on top. Every value is a string.
-
-- Raise `ExportSettingsError` for a missing, unknown or invalid setting. The command exits `2`.
-- Don't take credentials as settings, because `pyproject.toml` is committed. Read them from the
-  environment, or let the platform's SDK find them.
-- Don't write to the platform in the factory. Do that in `export`.
-
 ## The exporter
 
-`export` gets the run and a `RunSource`, which contains things that the run does not: the ref that
-named the run, that ref's PR number, and the run's HTML report as one string. Each can be `None`.
+`export` gets the run and a `RunSource`, which contains the ref that named the run, that ref's PR
+number, and the run's HTML report as one string. Each can be `None`.
 
-- If the platform already holds the run, write nothing and return `created=False`. An export is then
-  safe to repeat.
-- Raise `ExportError` when the platform refuses. Don't use the platform SDK's exceptions. The
-  command prints the message and exits `1`.
+- If the platform already has the exported run, don't write anything and return `created=False`. An
+  export is then safe to repeat.
+- Raise `ExportError` when the operation is refused by the platform. The command prints the message
+  and exits `1`.
 - Keep credentials out of every message and out of `url`. The command prints both.
 - If you cut or renamed a value to fit the platform, say so in `warnings`.
 
 Import only from `evaltrack` and `evaltrack.exporters`. The modules under them can change without
 notice.
+
+## The factory
+
+A user sets the settings in `pyproject.toml`, under `[tool.evaltrack.export.<name>]`, or on the
+command line with `--set KEY=VALUE`. The command line wins. Every value is a string.
+
+- Raise `ExportSettingsError` for a missing, unknown or invalid setting. The command exits `2`.
+- Don't take credentials as settings, because `pyproject.toml` is committed. Read them from the
+  environment, or let the platform's SDK find them.
+- Don't write to the platform in the factory. Do that in `export`.
 
 ## Reference
 
