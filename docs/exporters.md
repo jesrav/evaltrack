@@ -97,7 +97,7 @@ top. Every value is a string.
 - Raise `ExportSettingsError` for a setting that is missing, unknown or not usable. The command then
   ends as a usage error, with exit code `2`. Refuse an unknown key, so that a misspelled one is not
   silently ignored.
-- Take no credentials as settings, because `pyproject.toml` is committed. Read them from the
+- Don't take credentials as settings, because `pyproject.toml` is committed. Read them from the
   environment, or let the platform's SDK find them.
 - Create nothing on the platform in the factory, such as a project. The command calls the factory
   before it looks up the run, so the run may turn out not to exist. Do all writing in `export`.
