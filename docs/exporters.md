@@ -48,6 +48,8 @@ from evaltrack.exporters import (
 
 
 def create(settings: Mapping[str, str]) -> "MyPlatformExporter":
+    # evaltrack passes the settings on unchecked, so the factory validates
+    # them. The first check catches a mistyped name, as in `--set projct=evals`.
     unknown = sorted(set(settings) - {"project"})
     if unknown:
         raise ExportSettingsError(f"unknown setting {', '.join(unknown)}")
