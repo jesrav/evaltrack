@@ -19,7 +19,8 @@ A plugin has three parts:
 3. An entry point in the group `evaltrack.exporters`, which names the factory. Its name is what a
    user gives to `--to`.
 
-In the example, `myplatform_sdk` and its calls are made up. They stand for the platform's own SDK.
+In the example, `myplatform_sdk` and the calls are made up. You should replace the pseudo code with
+your platform's SDK.
 
 ```toml
 # pyproject.toml of the plugin package
@@ -46,16 +47,6 @@ from evaltrack.exporters import (
 )
 
 
-def create(settings: Mapping[str, str]) -> "MyPlatformExporter":
-    # evaltrack passes the settings on unchecked, so the factory validates them.
-    unknown = sorted(set(settings) - {"project"})
-    if unknown:
-        raise ExportSettingsError(f"unknown setting {', '.join(unknown)}")
-    if not settings.get("project"):
-        raise ExportSettingsError("the setting project is missing")
-    return MyPlatformExporter(settings["project"])
-
-
 class MyPlatformExporter:
     def __init__(self, project: str) -> None:
         self._project = project
@@ -78,6 +69,16 @@ class MyPlatformExporter:
             created=True,
             attempts=attempts,
         )
+
+
+def create(settings: Mapping[str, str]) -> MyPlatformExporter:
+    # evaltrack passes the settings unchecked, so the factory should validate them.
+    unknown = sorted(set(settings) - {"project"})
+    if unknown:
+        raise ExportSettingsError(f"unknown setting {', '.join(unknown)}")
+    if not settings.get("project"):
+        raise ExportSettingsError("the setting project is missing")
+    return MyPlatformExporter(settings["project"])
 ```
 
 With the package installed, the command finds it:
