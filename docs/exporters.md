@@ -14,7 +14,8 @@ A plugin has three parts:
 
 1. An exporter: an object with an `export` method, which writes one run to the platform and returns
    an `ExportResult`.
-2. A factory: a function that makes the exporter from its settings.
+2. A factory: a function that makes the exporter from its settings (set in `pyproject.toml` or
+   passed with `--set`).
 3. An entry point in the group `evaltrack.exporters`, which names the factory. Its name is what a
    user gives to `--to`.
 
