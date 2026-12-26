@@ -4,11 +4,9 @@
 
     The plugin API on this page can change in any release.
 
-An exporter copies a recorded run to another platform, for [`evaltrack export --to`]. It is a
-plugin: a Python package of its own that evaltrack finds when it is installed. Write one for a
-platform evaltrack has no exporter for, or to change what the copy holds.
-
-evaltrack ships no exporter of its own.
+An exporter copies a recorded run to another platform. [`evaltrack export --to`] runs the exporter
+you name. An exporter is a plugin: a Python package of its own that evaltrack finds when it is
+installed. evaltrack ships none, so write one for the platform you use.
 
 The evaltrack repository stays the source of truth. An exporter writes a copy and reads nothing
 back.
