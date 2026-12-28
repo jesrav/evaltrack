@@ -91,4 +91,5 @@ configured, for example with Logfire.
 
 ---
 
-**Related:** [Translators](./translators.md) · [Eval runners](./eval-runners.md)
+**Related:** [Custom views](./views.md) · [Translators](./translators.md) ·
+[Eval runners](./eval-runners.md)

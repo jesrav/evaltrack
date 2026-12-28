@@ -6,14 +6,16 @@
 
 import type { CaseRecord } from "./types";
 
-/** Where in its run a deferred value lives. `attempt` is set for an attempt's
- *  output and absent for a case's own fields. */
+/** Where in its run a deferred value lives. `attempt` is set for what belongs
+ *  to one attempt and absent for a case's own fields. `view` is true when the
+ *  envelope stands for the view of the field and not for its value. */
 export interface DeferredAddress {
   run: string;
   test: string;
   case: string;
-  field: "inputs" | "expected_output" | "metadata" | "output";
+  field: "inputs" | "expected_output" | "metadata" | "output" | "details";
   attempt?: number;
+  view?: boolean;
 }
 
 export interface DeferredEnvelope extends DeferredAddress {
@@ -22,7 +24,13 @@ export interface DeferredEnvelope extends DeferredAddress {
   sha256: string;
 }
 
-const FIELDS = new Set(["inputs", "expected_output", "metadata", "output"]);
+const FIELDS = new Set([
+  "inputs",
+  "expected_output",
+  "metadata",
+  "output",
+  "details",
+]);
 
 /** The envelope inside `value`, or null for anything else. Only an object
  *  whose single key is `$deferred` counts, so user data that has this key
@@ -38,7 +46,7 @@ export function readDeferredEnvelope(value: unknown): DeferredEnvelope | null {
     return null;
   }
   const env = inner as Record<string, unknown>;
-  const { preview, size, sha256, run, test, field, attempt } = env;
+  const { preview, size, sha256, run, test, field, attempt, view } = env;
   const caseId = env["case"];
   if (
     typeof preview !== "string" ||
@@ -62,6 +70,7 @@ export function readDeferredEnvelope(value: unknown): DeferredEnvelope | null {
     field: field as DeferredAddress["field"],
   };
   if (typeof attempt === "number") out.attempt = attempt;
+  if (view === true) out.view = true;
   return out;
 }
 
@@ -83,7 +92,7 @@ export function collectDeferred(value: unknown): DeferredEnvelope[] {
     const env = readDeferredEnvelope(v);
     if (env) {
       found.set(
-        `${caseKeyOf(env)}\u0000${env.field}\u0000${env.attempt ?? ""}`,
+        `${caseKeyOf(env)}\u0000${env.field}\u0000${env.attempt ?? ""}\u0000${env.view ? "view" : ""}`,
         env,
       );
       return;
@@ -99,9 +108,18 @@ export function pickDeferredValue(
   address: DeferredAddress,
   record: CaseRecord,
 ): unknown {
-  if (address.field === "output") {
-    return record.attempts[address.attempt ?? 0]?.output;
+  const attempt =
+    address.attempt === undefined
+      ? undefined
+      : record.attempts[address.attempt];
+  if (address.view) {
+    const owner = address.attempt === undefined ? record : attempt;
+    return owner?.views?.[address.field];
   }
+  if (address.field === "output") {
+    return (attempt ?? record.attempts[0])?.output;
+  }
+  if (address.field === "details") return attempt?.details;
   return record[address.field];
 }
 

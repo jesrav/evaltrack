@@ -18,6 +18,7 @@ def test_my_eval() -> None: ...
 | `flake_reruns`       | `0`     | rerun the eval while a case is failing, up to N extra rounds, stopping once all pass |
 | `reliability_target` | `None`  | cross-run pass-rate target in `(0, 1]`, shown in the dashboard (never fails a test)  |
 | `eval_version`       | `None`  | version label for the agent or prompt under test, segments the reliability history   |
+| `views`              | `{}`    | experimental: a renderer per field, keyed by field name (see [views](./views.md))    |
 
 All kwargs are keyword-only and checked at collection time. evaltrack checks every marker that
 applies to a test, including markers inherited from its module or class.

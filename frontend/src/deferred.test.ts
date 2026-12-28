@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   caseKeyOf,
   collectDeferred,
+  pickDeferredValue,
   readDeferredEnvelope,
   resolveDeferred,
   type DeferredEnvelope,
@@ -117,5 +118,38 @@ describe("resolveDeferred", () => {
     expect(resolved.a).toBe("the answer, whole");
     expect(resolved.b).toBe("the input");
     expect(resolved.untouched).toBe(content.untouched);
+  });
+});
+
+describe("a deferred view", () => {
+  const view = { summary: "s", blocks: [{ type: "markdown", text: "long" }] };
+
+  it("keeps its mark through reading, so it is not taken for the value", () => {
+    const env = readDeferredEnvelope(envelope({ view: true }));
+    expect(env?.view).toBe(true);
+    expect(readDeferredEnvelope(envelope())?.view).toBeUndefined();
+  });
+
+  it("is counted apart from the deferred value of the same field", () => {
+    const found = collectDeferred({
+      output: envelope(),
+      views: { output: envelope({ view: true }) },
+    });
+    expect(found).toHaveLength(2);
+  });
+
+  it("resolves to the case's view of a case field", () => {
+    const record = caseRecord({ views: { inputs: view } });
+    const env = readDeferredEnvelope(
+      envelope({ field: "inputs", attempt: undefined, view: true }),
+    )!;
+    expect(pickDeferredValue(env, record)).toBe(view);
+  });
+
+  it("resolves to the attempt's view of its output", () => {
+    const record = caseRecord();
+    record.attempts[0]!.views = { output: view };
+    const env = readDeferredEnvelope(envelope({ view: true }))!;
+    expect(pickDeferredValue(env, record)).toBe(view);
   });
 });

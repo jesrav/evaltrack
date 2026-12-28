@@ -3253,3 +3253,316 @@ details summary {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ---- views: the blocks a renderer asked for -------------------------------
+   A view is the user's own presentation of a value, so its colours stay out
+   of the verdict roles: no --pass and no --fail anywhere in a block. */
+.viewed-value {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.viewed-value-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.blocks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.blocks > * {
+  max-width: 100%;
+}
+
+.blocks > :not(.block-badge) {
+  align-self: stretch;
+}
+
+.block-markdown {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.block-markdown > :first-child {
+  margin-top: 0;
+}
+
+.block-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.block-markdown h1,
+.block-markdown h2,
+.block-markdown h3,
+.block-markdown h4 {
+  font-size: 14px;
+  margin: 14px 0 6px;
+}
+
+.block-markdown p,
+.block-markdown ul,
+.block-markdown ol,
+.block-markdown blockquote,
+.block-markdown pre {
+  margin: 0 0 8px;
+}
+
+.block-markdown ul,
+.block-markdown ol {
+  padding-left: 22px;
+}
+
+.block-markdown code,
+.block-code pre {
+  font-family: var(--code);
+  font-size: 12px;
+}
+
+.block-markdown :not(pre) > code {
+  background: var(--neutral-bg);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.block-markdown pre,
+.block-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.block-markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.block-markdown a {
+  color: var(--accent);
+}
+
+.block-markdown table {
+  border-collapse: collapse;
+}
+
+.block-markdown th,
+.block-markdown td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}
+
+.block-markdown-image {
+  max-width: 100%;
+}
+
+.block-markdown-noimage {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.block-code {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.block-code-language {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.block-key-value {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) 1fr;
+  gap: 4px 14px;
+}
+
+.block-key-value-row {
+  display: contents;
+}
+
+.block-key-value dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.block-key-value dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.block-table-scroll {
+  overflow-x: auto;
+}
+
+.block-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.block-table th,
+.block-table td {
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.block-table th {
+  background: var(--neutral-bg);
+  font-weight: 600;
+}
+
+.block-chat {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.block-chat-message {
+  max-width: 88%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+  align-self: flex-start;
+}
+
+.block-chat-message.own {
+  align-self: flex-end;
+  background: var(--accent-bg);
+  border-color: transparent;
+}
+
+.block-chat-role {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.block-badge {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--neutral-bg);
+  color: var(--muted);
+}
+
+.block-badge.info {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.block-badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.block-section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+}
+
+.block-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.block-section[open] > summary {
+  margin-bottom: 10px;
+}
+
+.block-unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A timeline: one line down the left, a step hanging off it per entry. */
+.block-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.block-step > details > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.block-step > details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.block-step-kind {
+  flex: none;
+  border-radius: var(--radius-pill);
+  padding: 1px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--neutral-bg);
+  color: var(--muted);
+}
+
+.block-step.tool_call .block-step-kind,
+.block-step.tool_result .block-step-kind {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.block-step.model .block-step-kind,
+.block-step.thinking .block-step-kind {
+  background: var(--compare-bg);
+  color: var(--compare);
+}
+
+.block-step.retry .block-step-kind {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.block-step-title {
+  font-family: var(--code);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.block-step-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}

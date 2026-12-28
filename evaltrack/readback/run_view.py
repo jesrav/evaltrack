@@ -8,6 +8,9 @@ whole case when a pane needs it.
 An envelope holds a preview for the table cell, the size, a hash, and the address of the
 value. The hash covers the same part of a value that is compared for a small value, so
 two runs diff the same way whatever the size.
+
+A large view of a value is replaced in the same way. Its envelope says `"view": true`, and
+its preview is the view's summary, which is all a table cell shows of a view.
 """
 
 import hashlib
@@ -80,6 +83,24 @@ def _defer(value: Any, *, limit: int, address: dict[str, Any]) -> Any:
     }
 
 
+def _defer_views(views: dict[str, Any], *, limit: int, address: dict[str, Any]) -> None:
+    """Replace each large view in `views` with its envelope, in place."""
+    for field, view in views.items():
+        data = dump_plain_json(view)
+        if len(data) <= limit:
+            continue
+        views[field] = {
+            DEFERRED_KEY: {
+                "preview": view.get("summary") or "",
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                **address,
+                "field": field,
+                "view": True,
+            }
+        }
+
+
 def build_run_view(run: RunRecord, *, limit: int | None = INLINE_VALUE_BYTES) -> Any:
     """The run view as plain data. Every value over `limit` bytes is replaced by its
     envelope. None keeps every value."""
@@ -97,11 +118,17 @@ def build_run_view(run: RunRecord, *, limit: int | None = INLINE_VALUE_BYTES) ->
                 case[field] = _defer(
                     case[field], limit=limit, address={**address, "field": field}
                 )
+            _defer_views(case.get("views", {}), limit=limit, address=address)
             for index, attempt in enumerate(case["attempts"]):
                 attempt["output"] = _defer(
                     attempt["output"],
                     limit=limit,
                     address={**address, "field": "output", "attempt": index},
+                )
+                _defer_views(
+                    attempt.get("views", {}),
+                    limit=limit,
+                    address={**address, "attempt": index},
                 )
     return plain
 

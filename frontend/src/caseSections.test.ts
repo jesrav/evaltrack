@@ -43,6 +43,28 @@ describe("buildCaseSections", () => {
     ]);
   });
 
+  it("shows an attempt's details only when a view asks for them", () => {
+    const details = { trace_id: "abc" };
+    const plain = buildCaseResult({
+      inputs: "ask",
+      attempts: [buildAttempt(true, { details })],
+    });
+    const viewed = buildCaseResult({
+      inputs: "ask",
+      attempts: [
+        buildAttempt(true, {
+          details,
+          views: {
+            details: { blocks: [{ type: "markdown", text: "trace abc" }] },
+          },
+        }),
+      ],
+    });
+
+    expect(ids(plain)).not.toContain("details");
+    expect(ids(viewed)).toContain("details");
+  });
+
   it("leaves out the sections the case recorded nothing for", () => {
     const c = buildCaseResult({ inputs: "ask" });
 

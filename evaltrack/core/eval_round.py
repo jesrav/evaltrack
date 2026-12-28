@@ -8,14 +8,16 @@ does.
 
 from collections import defaultdict
 from collections.abc import Iterable
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 from evaltrack.core.results import (
     EvaluatorResult,
     RunnerInfo,
 )
-from evaltrack.core.user_values import UserStr, UserValue
+from evaltrack.core.user_values import UserStr, UserValue, record_once
+from evaltrack.core.views import View, find_registered_renderers, render_registered
 
 
 class AttemptErrorRecord(BaseModel):
@@ -61,6 +63,9 @@ class RoundAttempt(BaseModel):
         errors: What raised while producing or judging this attempt. An attempt
             with any error never passes.
         details: Runner-specific data, stored as produced and never interpreted.
+        views: How to show a field's value, keyed by the field's name. A field
+            whose type has a registered renderer gets its view here unless one
+            is given. Experimental.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, extra="forbid")
@@ -74,6 +79,31 @@ class RoundAttempt(BaseModel):
     task_duration: FiniteFloat | None = None
     errors: list[AttemptErrorRecord] = []
     details: dict[str, UserValue] = {}
+    views: dict[str, View] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _render_registered_views(cls, data: Any) -> Any:
+        """Here, because a renderer is matched on the type a value has before
+        validation converts it, and is given the value as it is then stored."""
+        if not isinstance(data, dict):
+            return data
+        fields: dict[str, Any] = data  # pyright: ignore[reportUnknownVariableType]
+        renderers = find_registered_renderers(fields)
+        given = fields.get("views") or {}
+        if not renderers or not isinstance(given, dict):
+            return fields
+        views: dict[Any, Any] = dict(given)  # pyright: ignore[reportUnknownArgumentType]
+        recorded: dict[str, Any] = {}
+        for field, name in renderers.items():
+            if field in views:
+                continue
+            value = record_once(fields[field])
+            recorded[field] = value
+            view = render_registered(value.value, name=name)
+            if view is not None:
+                views[field] = view
+        return {**fields, **recorded, "views": views}
 
     @property
     def errored(self) -> bool:

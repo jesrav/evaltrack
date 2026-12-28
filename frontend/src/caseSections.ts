@@ -7,6 +7,7 @@
 
 import type { AttemptRecord, CaseRecord, ResultKind } from "./types";
 import { hasKind, resultsOfKind } from "./results";
+import { hasBlocks, readView, viewOf } from "./views";
 
 export type CaseSectionId =
   | "input"
@@ -15,6 +16,8 @@ export type CaseSectionId =
   | "expected"
   | "output"
   | "metadata"
+  /** What the runner recorded about the attempt, shown only through a view. */
+  | "details"
   | "scores"
   | "assertions"
   | "error";
@@ -64,6 +67,11 @@ export function buildCaseSections(
     sections.push({ id: "output", label: "Output" });
   }
   if (c.metadata != null) sections.push({ id: "metadata", label: "Metadata" });
+  // The details of an attempt are runner-specific data that no pane shows as
+  // they are. A view of them is a request to show them.
+  if (produced && hasBlocks(readView(viewOf(produced, "details")))) {
+    sections.push({ id: "details", label: "Details" });
+  }
   if (produced && hasKind(produced.results, "score")) {
     sections.push({ id: "scores", label: "Scores" });
   }

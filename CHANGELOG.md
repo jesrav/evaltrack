@@ -16,6 +16,13 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   through the `evaltrack.exporters` entry point group, so a package of your own can add one. Its
   settings come from `[tool.evaltrack.export.<exporter>]` and from `--set KEY=VALUE`. See
   [Writing an exporter](https://evaltrack.jesravnbol.dk/latest/exporters/).
+- Experimental: custom views. A renderer is a Python function that says how the dashboard and the
+  report show a stored value: a summary for the table cell, and blocks (markdown, key-value pairs, a
+  table, code, a conversation) for the pane. Register one for a type with
+  `evaltrack.views.register`, or for one field of one test with the marker's new `views=` kwarg. The
+  view is stored next to the value in a new `views` field on each case and attempt, and the value
+  itself is stored as before. The block format is outside the compatibility promise and can change
+  between releases. See [Custom views](https://evaltrack.jesravnbol.dk/latest/views/).
 - `FAILING_OUTCOMES` and `dump_run_json` are exported from the package root, for code that reads a
   run, such as an exporter.
 

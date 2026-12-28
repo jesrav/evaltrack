@@ -43,6 +43,7 @@ from evaltrack.core.run_record import (
     dump_plain_json,
     dump_run_json,
 )
+from evaltrack.core.views import ViewField
 from evaltrack.marked_test import MarkedTest, bind_marked_test
 from evaltrack.repositories import open_repository
 
@@ -126,7 +127,7 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "evaltrack(score_bars=, repeats=, flake_reruns=, reliability_target=, "
-        "eval_version=): record the eval this test runs and fail the test when "
+        "eval_version=, views=): record the eval this test runs and fail the test when "
         "a case fails or a task or evaluator raises. Each kwarg, with its "
         "default, is in https://github.com/jesrav/evaltrack/blob/main/docs/"
         "configuration.md#marker-keyword-arguments",
@@ -200,6 +201,7 @@ class MarkerKwargs(BaseModel):
     flake_reruns: StrictInt = Field(default=0, ge=0)
     reliability_target: FiniteFloat | None = Field(default=None, gt=0, le=1)
     eval_version: str | None = None
+    views: dict[ViewField, Callable[[Any], Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _one_direction(self) -> "MarkerKwargs":
@@ -213,7 +215,7 @@ class MarkerKwargs(BaseModel):
 
 def _resolve_marker_kwargs(node: pytest.Item) -> dict[str, Any]:
     """Merge the marker chain. Each kwarg comes from the closest marker that sets
-    it, `score_bars` as a whole dict."""
+    it, `score_bars` and `views` each as a whole dict."""
     merged: dict[str, Any] = {}
     # `iter_markers` yields closest first.
     for marker in node.iter_markers("evaltrack"):
@@ -381,6 +383,7 @@ def _evaltrack_context(  # pyright: ignore[reportUnusedFunction]
             reliability_target=kwargs.reliability_target,
             eval_version=kwargs.eval_version,
         ),
+        renderers={field: render for field, render in kwargs.views.items()},
     )
 
     with bind_marked_test(marked_test):

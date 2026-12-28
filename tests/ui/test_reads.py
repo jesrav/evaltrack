@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from evaltrack.core.run_record import RUN_SCHEMA_VERSION, dump_run_json, parse_run_json
 from evaltrack.repositories import RunRepository
 from evaltrack.ui.app import MountedRepository, create_app
+from evaltrack.views import View, blocks
 
 from ..factories import make_attempt, make_crash_round, make_round
 from ..fakes import MemoryStore
@@ -567,6 +568,45 @@ def test_get_run_defers_a_large_input_too() -> None:
     envelope = _get_case(data)["inputs"]["$deferred"]
     assert envelope["field"] == "inputs" and "attempt" not in envelope
     assert envelope["preview"] == "q" * 200
+
+
+def _save_run_with_input_view(repo: RunRepository, view: View) -> str:
+    attempt = make_attempt(inputs="q").model_copy(update={"views": {"inputs": view}})
+    run = make_recorded_run(make_round(attempts=[attempt]))
+    repo.save_run(run)
+    return run.id
+
+
+def test_get_run_keeps_a_small_view_inline() -> None:
+    repo = RunRepository(MemoryStore())
+    view = View(summary="short", blocks=[blocks.markdown("hi")])
+    run_id = _save_run_with_input_view(repo, view)
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run_id}").json()
+    assert _get_case(data)["views"]["inputs"]["blocks"] == [
+        {"type": "markdown", "text": "hi"}
+    ]
+
+
+def test_get_run_defers_a_large_view_and_keeps_its_summary() -> None:
+    """A table cell shows only the summary of a view, so the summary travels as
+    the envelope's preview, and the blocks come with the whole case."""
+    repo = RunRepository(MemoryStore())
+    view = View(summary="Refund, #4711", blocks=[blocks.markdown("x" * 20_000)])
+    run_id = _save_run_with_input_view(repo, view)
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run_id}").json()
+        whole = client.get(
+            f"/api/repositories/main/runs/{run_id}/cases",
+            params={"test": "test_x", "case": "test_case"},
+        )
+    envelope = _get_case(data)["views"]["inputs"]["$deferred"]
+    assert envelope["preview"] == "Refund, #4711"
+    assert envelope["view"] is True
+    assert envelope["field"] == "inputs" and "attempt" not in envelope
+    assert _get_case(data)["inputs"] == "q", "the small value itself stays inline"
+    assert whole.status_code == 200, "the whole case must be fetchable"
+    assert len(whole.json()["views"]["inputs"]["blocks"][0]["text"]) == 20_000
 
 
 def test_equal_large_values_in_two_runs_share_a_hash() -> None:

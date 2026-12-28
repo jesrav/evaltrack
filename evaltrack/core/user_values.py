@@ -22,7 +22,8 @@ import hashlib
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator
+from pydantic import BaseModel, BeforeValidator, TypeAdapter
+from pydantic_core import from_json, to_json
 
 from evaltrack.core.converters import convert_user_value
 
@@ -165,7 +166,47 @@ def _degrade_dataclass(value: Any, *, on_path: frozenset[int], in_key: bool) -> 
     )
 
 
+def repr_or_stand_in(value: object) -> str:
+    """The dump's last resort. A `__repr__` that raises must not lose the run."""
+    try:
+        return repr(value)
+    except Exception:
+        return f"<unrepresentable {type(value).__name__}>"
+
+
+_ANY: TypeAdapter[Any] = TypeAdapter(Any)
+
+
+def to_stored_form(value: Any) -> Any:
+    """A validated user value as a run stores it: the plain data its JSON
+    parses to."""
+    # The two steps of the run's own dump, so both give the same data.
+    plain = _ANY.dump_python(
+        value, mode="python", fallback=repr_or_stand_in, warnings=False
+    )
+    data = to_json(
+        degrade_undumpable(plain), inf_nan_mode="strings", fallback=repr_or_stand_in
+    )
+    return from_json(data)
+
+
+@dataclasses.dataclass(frozen=True)
+class Recorded:
+    """A user value that is already converted and degraded. Validation takes
+    `value` as it is, so a converter runs once on a value that something had to
+    read in its stored form before validation."""
+
+    value: Any
+
+
+def record_once(value: Any) -> Recorded:
+    """Convert and degrade `value` now, as validation into a `UserValue` would."""
+    return Recorded(_record_user_value(value))
+
+
 def _record_user_value(value: Any) -> Any:
+    if isinstance(value, Recorded):
+        return value.value
     # Converted first, so that a converter gets the object and not its degraded
     # form.
     return degrade_undumpable(convert_user_value(value))

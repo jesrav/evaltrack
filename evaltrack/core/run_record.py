@@ -30,7 +30,12 @@ from evaltrack.core.results import (
     EvaluatorResult,
     RunnerInfo,
 )
-from evaltrack.core.user_values import UserValue, degrade_undumpable
+from evaltrack.core.user_values import (
+    UserValue,
+    degrade_undumpable,
+    repr_or_stand_in,
+)
+from evaltrack.core.views import View
 
 RUN_SCHEMA_VERSION: Final = 1
 """The shape and meaning of a stored run.
@@ -92,6 +97,8 @@ class AttemptRecord(BaseModel):
         errors: Everything that raised, each with the evaluator that raised it,
             or no evaluator when the task did. Empty on a clean attempt.
         details: Runner-specific data, stored as produced and never interpreted.
+        views: How to show `output` and `details`, keyed by the field's name.
+            A field with no renderer has no entry. Experimental.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, extra="allow")
@@ -102,6 +109,7 @@ class AttemptRecord(BaseModel):
     results: dict[str, EvaluatorResult] = {}
     errors: list[AttemptErrorRecord] = []
     details: dict[str, UserValue] = {}
+    views: dict[str, View] = {}
 
 
 class CaseRecord(BaseModel):
@@ -115,6 +123,9 @@ class CaseRecord(BaseModel):
         inputs: What the task was given, as the runner reported it.
         expected_output: What the case expected, or None when it declares none.
         metadata: The case's own metadata, as the runner reported it.
+        views: How to show `inputs`, `expected_output` and `metadata`, keyed by
+            the field's name. A field with no renderer has no entry.
+            Experimental.
         attempts: Every attempt at the case, earliest first.
         passed_attempts: Clean attempts that passed the gate.
         clean_attempts: Attempts that did not error.
@@ -129,6 +140,7 @@ class CaseRecord(BaseModel):
     inputs: UserValue
     expected_output: UserValue = None
     metadata: UserValue = None
+    views: dict[str, View] = {}
     attempts: list[AttemptRecord] = []
     passed_attempts: int = 0
     clean_attempts: int = 0
@@ -273,14 +285,6 @@ def parse_run_json(data: bytes) -> RunRecord:
     return RunRecord.model_validate_json(data)
 
 
-def _repr_or_stand_in(value: object) -> str:
-    # The dump's last resort. A `__repr__` that raises must not lose the run.
-    try:
-        return repr(value)
-    except Exception:
-        return f"<unrepresentable {type(value).__name__}>"
-
-
 def dump_plain(
     model: BaseModel,
     *,
@@ -301,7 +305,7 @@ def dump_plain(
         mode="python",
         include=include,
         exclude=exclude,
-        fallback=_repr_or_stand_in,
+        fallback=repr_or_stand_in,
         warnings=False,
     )
 
@@ -314,7 +318,7 @@ def dump_plain_json(plain: Any) -> bytes:
     return to_json(
         degrade_undumpable(plain),
         inf_nan_mode="strings",
-        fallback=_repr_or_stand_in,
+        fallback=repr_or_stand_in,
     )
 
 

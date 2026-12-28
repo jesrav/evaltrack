@@ -20,7 +20,7 @@ layers =
     report
     readback
     marked_test
-    history | repositories | translators | exporters | context | converters | failure
+    history | repositories | translators | exporters | context | converters | views | failure
     config | core
 
 # The layers are one stack, but the package has two sides on a shared base.
@@ -35,6 +35,7 @@ source_modules =
     evaltrack.marked_test
     evaltrack.translators
     evaltrack.converters
+    evaltrack.views
     evaltrack.context
     evaltrack.failure
 forbidden_modules =
@@ -81,6 +82,7 @@ source_modules =
     evaltrack.exporters
     evaltrack.context
     evaltrack.converters
+    evaltrack.views
     evaltrack.failure
     evaltrack.config
     evaltrack.core

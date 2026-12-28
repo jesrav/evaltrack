@@ -12,7 +12,7 @@ missing.
 
 import inspect
 import threading
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import Any, ParamSpec
 
@@ -35,6 +35,7 @@ from evaltrack.core.score_bars import (
     apply_score_bars,
     raise_on_unmatched_score_bars,
 )
+from evaltrack.core.views import Renderer, View, render_view
 from evaltrack.failure import assert_cases_passed, raise_on_round_errors
 from evaltrack.translators import find_translator
 
@@ -152,7 +153,8 @@ def repeats() -> int:
 
 class MarkedTest:
     """One marked test's eval, from the first round to the gate. `settings` is what
-    the marker asked for, recorded with the eval."""
+    the marker asked for, recorded with the eval. `renderers` are the marker's
+    `views=`, keyed by the field each one renders."""
 
     def __init__(
         self,
@@ -160,10 +162,12 @@ class MarkedTest:
         *,
         recorder: EvalRecorder,
         settings: MarkerSettings,
+        renderers: Mapping[str, Renderer] | None = None,
     ) -> None:
         self.nodeid = nodeid
         self.recorder = recorder
         self.settings = settings
+        self.renderers: Mapping[str, Renderer] = renderers or {}
 
     def _translate(self, result: Any) -> EvalRound:
         """Build an `EvalRound` from a runner's result, and apply the marker's
@@ -176,7 +180,8 @@ class MarkedTest:
         raise_on_unknown_result_fields(eval_round)
         # The only place that applies the marker's bars.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
-        return apply_score_bars(eval_round, self.settings.score_bars)
+        eval_round = apply_score_bars(eval_round, self.settings.score_bars)
+        return _apply_marker_views(eval_round, self.renderers)
 
     def _add(
         self,
@@ -220,6 +225,32 @@ class MarkedTest:
         # and after the crash report, which is the root cause when both apply.
         raise_unless_every_result_gates(eval_round, self.nodeid)
         return eval_round
+
+
+def _apply_marker_views(
+    eval_round: EvalRound, renderers: Mapping[str, Renderer]
+) -> EvalRound:
+    """A copy of `eval_round` with the marker's views on every attempt. A marker's
+    view replaces the one a registered renderer made for the same field, and a
+    marker's renderer that fails leaves that one in place."""
+    if not renderers:
+        return eval_round
+    attempts: list[RoundAttempt] = []
+    for attempt in eval_round.attempts:
+        views: dict[str, View] = dict(attempt.views)
+        for field, render in renderers.items():
+            value = getattr(attempt, field)
+            if value is None:
+                continue
+            view = render_view(
+                value,
+                render=render,
+                described=f"the marker's renderer for {field!r}",
+            )
+            if view is not None:
+                views[field] = view
+        attempts.append(attempt.model_copy(update={"views": views}))
+    return eval_round.model_copy(update={"attempts": attempts})
 
 
 @contextmanager

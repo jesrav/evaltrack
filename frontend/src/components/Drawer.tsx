@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { countAttemptsByOutcome } from "../attemptCounts";
 import { summariseErrors } from "../attemptErrors";
 import { formatDisplayText, getPrimaryView } from "../extract";
 import { formatBytes } from "../format";
+import { hasBlocks, readView, viewOf } from "../views";
+import { BlockList } from "./BlockView";
 import { TextDiff } from "./TextDiff";
 import { JsonView, diffCanCompare, isContainer } from "./JsonView";
 import { JsonDiff } from "./JsonDiff";
@@ -493,27 +496,49 @@ function CaseSectionBody({
 }) {
   switch (section) {
     case "input":
-      return <JsonView value={caseResult.inputs} />;
+      return (
+        <ViewedValue view={viewOf(caseResult, "inputs")}>
+          <JsonView value={caseResult.inputs} />
+        </ViewedValue>
+      );
     case "comparison":
       return (
         <ExpectedPane
           expected={caseResult.expected_output}
+          expectedView={viewOf(caseResult, "expected_output")}
           output={attempt?.output}
+          outputView={viewOf(attempt, "output")}
           tab={tab}
         />
       );
     case "expected":
-      return <JsonView value={caseResult.expected_output} />;
+      return (
+        <ViewedValue view={viewOf(caseResult, "expected_output")}>
+          <JsonView value={caseResult.expected_output} />
+        </ViewedValue>
+      );
     case "output":
       return (
-        <JsonView
-          value={
-            tab === "raw" ? attempt?.output : getPrimaryView(attempt?.output)
-          }
-        />
+        <ViewedValue view={viewOf(attempt, "output")}>
+          <JsonView
+            value={
+              tab === "raw" ? attempt?.output : getPrimaryView(attempt?.output)
+            }
+          />
+        </ViewedValue>
       );
     case "metadata":
-      return <JsonView value={caseResult.metadata} />;
+      return (
+        <ViewedValue view={viewOf(caseResult, "metadata")}>
+          <JsonView value={caseResult.metadata} />
+        </ViewedValue>
+      );
+    case "details":
+      return (
+        <ViewedValue view={viewOf(attempt, "details")}>
+          <JsonView value={attempt?.details} />
+        </ViewedValue>
+      );
     case "scores":
       return (
         <CaseEvaluators
@@ -536,6 +561,48 @@ function CaseSectionBody({
     case "error":
       return <AttemptErrors attempt={attempt} />;
   }
+}
+
+// A value that may have a view. With one, the view leads and the value as
+// stored is one click away, so a view can never hide what the run holds.
+// Without one, the value shows as it always did, with no toggle.
+function ViewedValue({
+  view,
+  children,
+}: {
+  /** The field's stored view, as written. */
+  view: unknown;
+  /** The value as stored. */
+  children: ReactNode;
+}) {
+  const [raw, setRaw] = useState(false);
+  const parsed = useMemo(() => readView(view), [view]);
+  if (!hasBlocks(parsed)) return <>{children}</>;
+  return (
+    <div className="viewed-value">
+      <div className="viewed-value-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!raw}
+          className={raw ? "tab" : "tab active"}
+          onClick={() => setRaw(false)}
+        >
+          View
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={raw}
+          className={raw ? "tab active" : "tab"}
+          onClick={() => setRaw(true)}
+        >
+          Raw
+        </button>
+      </div>
+      {raw ? children : <BlockList blocks={parsed.blocks} />}
+    </div>
+  );
 }
 
 // The results of one kind for the shown attempt, one card each. The name
@@ -706,11 +773,15 @@ function PairPane({
 // most of it.
 function ExpectedPane({
   expected,
+  expectedView,
   output,
+  outputView,
   tab,
 }: {
   expected: unknown;
+  expectedView: unknown;
   output: unknown;
+  outputView: unknown;
   tab: "primary" | "raw";
 }) {
   return (
@@ -729,13 +800,17 @@ function ExpectedPane({
       )}
       <div className="attempt-section">
         <span className="attempt-section-label">Expected</span>
-        <JsonView value={expected} />
+        <ViewedValue view={expectedView}>
+          <JsonView value={expected} />
+        </ViewedValue>
       </div>
       <div className="attempt-section">
         <span className="attempt-section-label">
           Output{tab === "raw" ? " (raw)" : ""}
         </span>
-        <JsonView value={tab === "raw" ? output : getPrimaryView(output)} />
+        <ViewedValue view={outputView}>
+          <JsonView value={tab === "raw" ? output : getPrimaryView(output)} />
+        </ViewedValue>
       </div>
     </div>
   );

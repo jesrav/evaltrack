@@ -75,6 +75,7 @@ nav:
       - Eval runners: eval-runners.md
       - Translators: translators.md
       - Stored outputs: outputs.md
+      - Custom views: views.md
       - Repositories and storage: repositories.md
       - CI/CD: ci-cd.md
       - Writing an exporter: exporters.md

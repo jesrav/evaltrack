@@ -29,6 +29,7 @@ from evaltrack.core.run_record import (
     CaseOutcome,
     CaseRecord,
 )
+from evaltrack.core.views import ATTEMPT_VIEW_FIELDS, CASE_VIEW_FIELDS, View
 
 
 @dataclass
@@ -59,6 +60,10 @@ def _derive_attempt_outcome(
     return "passed" if attempt.passed else "failed"
 
 
+def _pick_views(attempt: RoundAttempt, fields: tuple[str, ...]) -> dict[str, View]:
+    return {field: attempt.views[field] for field in fields if field in attempt.views}
+
+
 def _build_case_attempt(
     attempt: RoundAttempt,
 ) -> AttemptRecord:
@@ -69,6 +74,7 @@ def _build_case_attempt(
         task_duration=attempt.task_duration,
         errors=[_bounded(e) for e in attempt.errors],
         details=attempt.details,
+        views=_pick_views(attempt, ATTEMPT_VIEW_FIELDS),
     )
 
 
@@ -102,6 +108,7 @@ def _build_case_record(case: _CaseAttempts, *, repeats: int) -> CaseRecord:
         inputs=first.inputs,
         expected_output=first.expected_output,
         metadata=first.metadata,
+        views=_pick_views(first, CASE_VIEW_FIELDS),
         attempts=attempts,
         passed_attempts=sum(a.outcome == "passed" for a in clean),
         clean_attempts=len(clean),

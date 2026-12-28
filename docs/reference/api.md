@@ -26,3 +26,12 @@ A converter changes how evaltrack stores the values of one type. See
 [Stored outputs](../outputs.md#converters).
 
 ::: evaltrack.converters.register
+
+A renderer changes how evaltrack shows the values of one type. This part of the API is experimental.
+See [Custom views](../views.md).
+
+::: evaltrack.views.register
+
+::: evaltrack.views.View
+
+::: evaltrack.views.blocks

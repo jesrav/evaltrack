@@ -30,6 +30,7 @@ import { buildCaseTrends } from "../scoreTrend";
 import type { CaseTrend } from "../scoreTrend";
 
 import type { DrawerContent } from "./Drawer";
+import { readViewSummary, viewOf } from "../views";
 import { EvaluatorList } from "./EvaluatorList";
 import { PrRef } from "./PrRef";
 import { TableScroll } from "./TableScroll";
@@ -1294,6 +1295,7 @@ function CaseTable({
                 <td>
                   <CaseValue
                     value={c.inputs}
+                    summary={readViewSummary(viewOf(c, "inputs"))}
                     onOpenDrawer={onOpenDrawer}
                     content={caseContent({ section: "input" })}
                   />
@@ -1302,6 +1304,7 @@ function CaseTable({
                   <td className="meta-cell meta-col">
                     <CaseValue
                       value={c.metadata}
+                      summary={readViewSummary(viewOf(c, "metadata"))}
                       onOpenDrawer={onOpenDrawer}
                       content={caseContent({ section: "metadata" })}
                       maxChars={14}
@@ -1315,6 +1318,7 @@ function CaseTable({
                         case at the section that holds both, diff first. */}
                     <CaseValue
                       value={c.expected_output}
+                      summary={readViewSummary(viewOf(c, "expected_output"))}
                       onOpenDrawer={onOpenDrawer}
                       content={caseContent({ section: "expected" })}
                     />
@@ -1333,6 +1337,7 @@ function CaseTable({
                   ) : (
                     <CaseValue
                       value={attempt?.output}
+                      summary={readViewSummary(viewOf(attempt, "output"))}
                       onOpenDrawer={onOpenDrawer}
                       content={caseContent({ section: "output" })}
                     />
@@ -1857,11 +1862,14 @@ function CaseError({
 
 function CaseValue({
   value,
+  summary,
   onOpenDrawer,
   content,
   maxChars = 27,
 }: {
   value: unknown;
+  /** The summary of the value's view, shown in place of the value. */
+  summary?: string | null;
   onOpenDrawer: (content: DrawerContent) => void;
   /** The case pane to open on click, at the section that this cell shows. */
   content: DrawerContent;
@@ -1875,8 +1883,8 @@ function CaseValue({
     () =>
       value === null || value === undefined
         ? null
-        : truncate(formatDisplayText(value), maxChars),
-    [value, maxChars],
+        : truncate(summary ?? formatDisplayText(value), maxChars),
+    [value, summary, maxChars],
   );
   if (text === null) {
     return <span className="json-null">—</span>;

@@ -74,6 +74,11 @@ export interface AttemptRecord {
   // Everything that raised while producing or judging this attempt. Empty on a
   // clean attempt, and on runs recorded before errors were captured.
   errors?: AttemptErrorRecord[];
+  // Runner-specific data about the attempt, left untyped.
+  details?: Record<string, unknown>;
+  // How to show `output` and `details`, keyed by the field's name. Read with
+  // `readView`, never directly: the block format is experimental.
+  views?: Record<string, unknown>;
 }
 
 /** One thing that raised while producing or judging an attempt. Mirrors the
@@ -92,6 +97,9 @@ export interface CaseRecord {
   inputs: unknown;
   expected_output: unknown;
   metadata: unknown;
+  // How to show `inputs`, `expected_output` and `metadata`, keyed by the
+  // field's name. Read with `readView`, never directly.
+  views?: Record<string, unknown>;
   // Every attempt, earliest first. One per round under flake_reruns, the
   // configured count under repeats. Guard against 0 attempts.
   attempts: AttemptRecord[];
