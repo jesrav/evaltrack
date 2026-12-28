@@ -31,6 +31,9 @@
         <loc>https://evaltrack.jesravnbol.dk/latest/ci-cd/</loc>
       </url>
       <url>
+        <loc>https://evaltrack.jesravnbol.dk/latest/exporters/</loc>
+      </url>
+      <url>
         <loc>https://evaltrack.jesravnbol.dk/latest/examples/</loc>
       </url>
       <url>

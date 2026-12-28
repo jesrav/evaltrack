@@ -576,6 +576,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../exporters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Writing an exporter
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/" class="md-nav__link">
         
   
@@ -1198,6 +1225,9 @@ All keys are optional.</p>
 </tr>
 </tbody>
 </table>
+<p>An exporter plugin has a table of its own, <code>[tool.evaltrack.export.&lt;exporter&gt;]</code>, for
+<a href=".././cli/#evaltrack-export"><code>evaltrack export --to</code></a>. Each plugin decides which keys its table
+takes, and every value is a string.</p>
 <h2 id="pytest-options">Pytest options<a class="headerlink" href="#pytest-options" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

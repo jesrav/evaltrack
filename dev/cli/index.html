@@ -576,6 +576,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../exporters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Writing an exporter
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/" class="md-nav__link">
         
   
@@ -1136,9 +1163,40 @@ against them.</p>
 <h2 id="evaltrack-export">evaltrack export<a class="headerlink" href="#evaltrack-export" title="Permanent link">&para;</a></h2>
 <p>Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The
 same data is available in Python. See <a href=".././repositories/#reading-runs-from-python">Reading runs from Python</a>.</p>
-<p><strong>Exit codes:</strong> <code>0</code> when the run was exported. <code>1</code> when the named repository does not hold the run,
-and the error names that repository. <code>2</code> when no repository is named. Only <code>report</code> shares
-<a href="#exit-codes"><code>1</code></a>, so a script can act on the missing run alone.</p>
+<p>With <code>--to &lt;exporter&gt;</code>, the command copies the run to another platform and prints one line with the
+result. This is experimental. The run comes from a repository by its id or by <code>--ref</code>, or from a run
+file with <code>--run-file</code>.</p>
+<p><code>--to</code> takes the name of an exporter. evaltrack does not ship any exporters. An exporter is a
+plugin, a package you install beside evaltrack. <a href=".././exporters/">Writing an exporter</a> covers making
+your own.</p>
+<p>The exporter's settings come from its table in <code>pyproject.toml</code>,
+<code>[tool.evaltrack.export.&lt;exporter&gt;]</code>. <code>--set KEY=VALUE</code> sets one for this call and wins over the
+table. Each exporter decides which settings it takes.</p>
+<div class="highlight"><pre><span></span><code>evaltrack<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--to<span class="w"> </span>myplatform<span class="w"> </span>--run-file<span class="w"> </span>run.json<span class="w"> </span>--set<span class="w"> </span><span class="nv">project</span><span class="o">=</span>evals
+</code></pre></div>
+<p><strong>Exit codes:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>The run was printed or exported, or the platform already holds it.</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>The repository does not hold the run. With <code>--to</code>: the platform refused the run, or the exporter failed with an error of its own (a bug in the plugin).</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>No repository is named, the flags or the exporter's settings are invalid, or no installed exporter has the name, or more than one has it.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="evaltrack-report">evaltrack report<a class="headerlink" href="#evaltrack-report" title="Permanent link">&para;</a></h2>
 <p>Writes a recorded run as one HTML file that opens from disk, with no server and no network.</p>
 <div class="highlight"><pre><span></span><code>evaltrack<span class="w"> </span>report<span class="w"> </span>--ref<span class="w"> </span>pr/482<span class="w"> </span>--output<span class="w"> </span>evaltrack-report.html
@@ -1151,9 +1209,29 @@ repository holds the run. Without a remote, the page shows the run alone and say
 <p>The page holds the inputs and outputs that the run recorded. Share it with the same care as the run.
 A value over 16 KB is left out, so a report of a large run stays small. Pass <code>--full</code> to embed every
 value whole.</p>
-<p><strong>Exit codes:</strong> <code>0</code> when the report was written. <code>1</code> when the repository does not hold the run or
-the ref. Nothing is written then. <code>2</code> when no repository is named, or when the run file is missing
-or does not parse.</p>
+<p><strong>Exit codes:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>The report was written.</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>The repository does not hold the run or the ref. Nothing is written.</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>No repository is named, or the run file is missing or does not parse.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="evaltrack-ui">evaltrack ui<a class="headerlink" href="#evaltrack-ui" title="Permanent link">&para;</a></h2>
 <p>The remote is not contacted at startup, so the dashboard comes up at once even when the remote is
 out of reach, for example without network or with an expired login. Its runs and refs then fail as
@@ -1163,7 +1241,7 @@ has why. The command hands the terminal to the server, so a server that cannot s
 server's own code rather than the codes below.</p>
 <h2 id="exit-codes">Exit codes<a class="headerlink" href="#exit-codes" title="Permanent link">&para;</a></h2>
 <p>The four codes mean the same thing for every command. Where a command has more to say about one, it
-carries an <strong>Exit codes</strong> note.</p>
+carries an <strong>Exit codes</strong> table.</p>
 <table>
 <thead>
 <tr>
@@ -1190,9 +1268,10 @@ carries an <strong>Exit codes</strong> note.</p>
 </tr>
 </tbody>
 </table>
-<p>Only <a href="#evaltrack-export"><code>export</code></a> and <a href="#evaltrack-report"><code>report</code></a> exit <code>1</code> today, for a run or
-ref the repository does not hold. Please <a href="https://github.com/jesrav/evaltrack/issues">report a <code>70</code></a>
-with the traceback.</p>
+<p>Only <a href="#evaltrack-export"><code>export</code></a> and <a href="#evaltrack-report"><code>report</code></a> exit <code>1</code> today. Each command's
+<strong>Exit codes</strong> table says when.</p>
+<p>A <code>70</code> is a bug in evaltrack. Please <a href="https://github.com/jesrav/evaltrack/issues">report it</a> with
+the traceback.</p>
 <hr />
 <p><strong>Related:</strong> <a href=".././ci-cd/">CI/CD</a> · <a href=".././repositories/">Repositories and storage</a></p>
 
