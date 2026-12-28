@@ -1,9 +1,9 @@
 """A run as a page first receives it, and a single case whole.
 
 A run can hold values of hundreds of kilobytes, and a browser that receives them all at
-once freezes. So the run view replaces each large input, expected output, metadata and
-attempt output with an envelope, `{"$deferred": {...}}`. A page that can fetch gets the
-whole case when a pane needs it.
+once freezes. So the run view replaces each large input, expected output, metadata,
+attempt output and attempt details with an envelope, `{"$deferred": {...}}`. A page that
+can fetch gets the whole case when a pane needs it.
 
 An envelope holds a preview for the table cell, the size, a hash, and the address of the
 value. The hash covers the same part of a value that is compared for a small value, so
@@ -125,6 +125,14 @@ def build_run_view(run: RunRecord, *, limit: int | None = INLINE_VALUE_BYTES) ->
                     limit=limit,
                     address={**address, "field": "output", "attempt": index},
                 )
+                # A converter can set a large part of the output apart into the
+                # details, so they are deferred like the output.
+                if attempt.get("details"):
+                    attempt["details"] = _defer(
+                        attempt["details"],
+                        limit=limit,
+                        address={**address, "field": "details", "attempt": index},
+                    )
                 _defer_views(
                     attempt.get("views", {}),
                     limit=limit,

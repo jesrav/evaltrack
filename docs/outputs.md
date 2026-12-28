@@ -41,6 +41,32 @@ registered type.
 If a converter raises, evaltrack stores the value as it is and logs a warning. A converter never
 fails an eval.
 
+### Store part of an output in the details
+
+A converter can store a value in two parts. Return a `Converted`, and evaltrack stores `details` in
+the details of the attempt, apart from the output:
+
+```python
+import evaltrack.converters
+
+evaltrack.converters.register(
+    "my-framework",
+    native_types=("my_framework.results.RunResult",),
+    convert=lambda result: evaltrack.converters.Converted(
+        value={"answer": result.answer},
+        details={"trace": result.trace},
+    ),
+)
+```
+
+Use this for a part that is large and that is not the answer, such as the steps an agent took. The
+output stays small, so the table and the report still show the answer. A key in `details` replaces
+the same key from the eval runner. Only an attempt has details, so for an input, an expected output
+or metadata, evaltrack stores the value and drops the details.
+
+For a Pydantic AI agent, `evaltrack.integrations.pydantic_ai.record_agent_runs()` does this for you.
+See [Custom views › Pydantic AI agents](./views.md#pydantic-ai-agents).
+
 ### A converter for pydantic-ai tool calls
 
 This converter stores an agent run as its final output and the tool calls it made, in order:

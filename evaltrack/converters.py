@@ -3,6 +3,7 @@
 Register from a `conftest.py`. See `evaltrack.converters.register`.
 """
 
+from evaltrack.core.converters import Converted as Converted
 from evaltrack.core.converters import register as register
 
-__all__ = ["register"]
+__all__ = ["Converted", "register"]

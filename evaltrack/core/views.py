@@ -65,7 +65,8 @@ Renderer = Callable[[Any], View]
 @dataclass(frozen=True)
 class _Entry:
     native_types: tuple[str, ...]
-    render: Renderer
+    render: Renderer | None
+    render_details: Renderer | None
 
 
 _registry: dict[str, _Entry] = {}
@@ -75,7 +76,8 @@ def register(
     name: str,
     *,
     native_types: tuple[str, ...],
-    render: Renderer,
+    render: Renderer | None = None,
+    render_details: Renderer | None = None,
 ) -> None:
     """Register a renderer for the given types. A later `register` under the same
     name replaces the earlier one.
@@ -89,10 +91,14 @@ def register(
             returns its `View`. It runs after the converter for the type. When
             it raises, or returns anything but a `View`, the value gets no
             view, and a warning is logged.
+        render_details: Renders the details of an attempt whose output is of
+            the type. It takes the details as the run stores them and fails
+            like `render`. Use it with a converter that returns a `Converted`,
+            to show the part it stored in the details.
 
     Raises:
-        ValueError: when `native_types` is empty, or when another name already
-            claims one of them.
+        ValueError: when `native_types` is empty, when another name already
+            claims one of them, or when neither renderer is given.
     """
     if not native_types:
         raise ValueError(
@@ -100,6 +106,11 @@ def register(
             "match it. Give it a tuple of dotted type paths, for example "
             '("myapp.models.Ticket",). To render one field of one test, '
             "whatever its type, use the marker's views=."
+        )
+    if render is None and render_details is None:
+        raise ValueError(
+            f"the {name!r} renderer has neither render= nor render_details=, "
+            "so it would render nothing"
         )
     # Two renderers for one type make the view depend on import order.
     for other, entry in _registry.items():
@@ -112,12 +123,16 @@ def register(
                 f"{other!r} renderer already claims. To replace {other!r}, "
                 "register under that name."
             )
-    _registry[name] = _Entry(native_types=native_types, render=render)
+    _registry[name] = _Entry(
+        native_types=native_types, render=render, render_details=render_details
+    )
 
 
 def find_registered_renderers(values: Mapping[str, Any]) -> dict[str, str]:
     """The name of the renderer registered for each field's type, keyed by field.
-    `values` holds the fields as the test produced them, before conversion."""
+    `values` holds the fields as the test produced them, before conversion. The
+    renderer of the output's type is also the one for `details`, when it
+    renders details."""
     if not _registry:
         return {}
     found: dict[str, str] = {}
@@ -126,8 +141,13 @@ def find_registered_renderers(values: Mapping[str, Any]) -> dict[str, str]:
         if value is None:
             continue
         name = _find_renderer_name(value)
-        if name is not None:
+        if name is None:
+            continue
+        entry = _registry[name]
+        if entry.render is not None:
             found[field] = name
+        if field == "output" and entry.render_details is not None:
+            found["details"] = name
     return found
 
 
@@ -139,13 +159,17 @@ def _find_renderer_name(value: Any) -> str | None:
     return None
 
 
-def render_registered(value: Any, *, name: str) -> View | None:
-    """The view the renderer registered as `name` gives `value`, a value as it
-    was validated into a record. None when the renderer is gone or failed."""
+def render_registered(value: Any, *, name: str, field: str) -> View | None:
+    """The view the renderer registered as `name` gives `value`, the value of
+    `field` as it was validated into a record. None when the renderer is gone
+    or failed."""
     entry = _registry.get(name)
-    if entry is None:
+    render = None
+    if entry is not None:
+        render = entry.render_details if field == "details" else entry.render
+    if render is None:
         return None
-    view = render_view(value, render=entry.render, described=f"the {name!r} renderer")
+    view = render_view(value, render=render, described=f"the {name!r} renderer")
     return None if view is None else view.model_copy(update={"renderer": name})
 
 

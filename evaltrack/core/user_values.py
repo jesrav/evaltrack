@@ -25,7 +25,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, TypeAdapter
 from pydantic_core import from_json, to_json
 
-from evaltrack.core.converters import convert_user_value
+from evaltrack.core.converters import Converted, convert_user_value
 
 
 def degrade_undumpable(value: Any) -> Any:
@@ -204,12 +204,22 @@ def record_once(value: Any) -> Recorded:
     return Recorded(_record_user_value(value))
 
 
-def _record_user_value(value: Any) -> Any:
+def record_with_details(value: Any) -> tuple[Recorded, dict[str, Any]]:
+    """`record_once`, and the details the value's converter set apart from it.
+    The details are as the converter gave them, not yet recorded."""
     if isinstance(value, Recorded):
-        return value.value
+        return value, {}
+    converted = convert_user_value(value)
+    if isinstance(converted, Converted):
+        return Recorded(degrade_undumpable(converted.value)), dict(converted.details)
+    return Recorded(degrade_undumpable(converted)), {}
+
+
+def _record_user_value(value: Any) -> Any:
     # Converted first, so that a converter gets the object and not its degraded
-    # form.
-    return degrade_undumpable(convert_user_value(value))
+    # form. Details set apart are dropped here: only an attempt can keep them,
+    # and it reads them with `record_with_details` before validation.
+    return record_with_details(value)[0].value
 
 
 # The user's data wholesale, stored as produced, except that a registered type

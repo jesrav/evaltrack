@@ -121,6 +121,48 @@ A value in a `key_value` block or in a table cell that is not text is shown as a
 A step of a timeline has a `kind`, a `title` and its own blocks, and it can show the tokens it used
 and how long it took. The reader can fold each step.
 
+## Pydantic AI agents
+
+A task can return the whole result of a Pydantic AI agent, an `AgentRunResult`. evaltrack then
+stores only the final answer, because the messages of the run are in private fields. One call in a
+`conftest.py` stores and shows the steps of the run too:
+
+```python
+import evaltrack.integrations.pydantic_ai as pai
+
+pai.record_agent_runs()
+```
+
+The call registers a converter and a renderer for `AgentRunResult`:
+
+- The stored output does not change. It is the final answer, so it stays small.
+- The details of the attempt get the steps of the run under `agent_run`: the prompts, the text and
+  the thinking of the model, each tool call with its arguments, each tool result and each retry. The
+  first step of each model call has the tokens of the call.
+- The pane of the case gets a **Details** section with a timeline of the steps. The system prompt is
+  the first step and starts folded.
+
+A tool result can be a whole document. A tool result longer than 4000 characters is cut, and the
+step says how many characters are not stored. Change the limit with
+`pai.record_agent_runs(max_tool_result_chars=...)`.
+
+What is stored under `agent_run` is experimental, like the block format.
+
+### A view of the details
+
+To show a part of the output that a
+[converter sets apart](./outputs.md#store-part-of-an-output-in-the-details), give
+`evaltrack.views.register` a `render_details`. It renders the details of each attempt whose output
+is of the type:
+
+```python
+evaltrack.views.register(
+    "my-framework",
+    native_types=("my_framework.results.RunResult",),
+    render_details=render_trace,
+)
+```
+
 ## Large views
 
 A view is stored in the run, so a large view makes the run larger. The dashboard gets a view larger

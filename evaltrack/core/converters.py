@@ -7,16 +7,36 @@ text, so a registration imports nothing.
 
 Conversion applies to a whole stored value, such as an attempt's output. It
 does not look inside a value for a registered type.
+
+A converter can return a `Converted` to store part of what it read in the
+attempt's details, apart from the value. That keeps a large part, such as the
+steps an agent took, out of the output.
 """
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from evaltrack.core.type_paths import qualified_names
 
 _logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Converted:
+    """What a converter returns to store a value in two parts.
+
+    Attributes:
+        value: What to store as the value.
+        details: What to store in the details of the attempt, by key. A key
+            replaces the same key from the eval runner. Kept only for the
+            output of an attempt, since only an attempt has details. For any
+            other value it is dropped.
+    """
+
+    value: Any
+    details: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
 
 @dataclass(frozen=True)
@@ -41,7 +61,8 @@ def register(
         name: The registry key.
         native_types: Dotted paths of the types to convert, compared as text.
             A subclass of a registered type is converted too.
-        convert: Takes the value and returns what to store. It runs after the
+        convert: Takes the value and returns what to store, or a `Converted`
+            to store part of it in the attempt's details. It runs after the
             evaluators, so they still see the value as the task returned it.
             When it raises, the value is stored as it is, and a warning is
             logged.
@@ -73,7 +94,7 @@ def register(
 def convert_user_value(value: Any) -> Any:
     """Convert a user value with the converter registered for its type. Returns
     `value` itself when no converter claims its type, or when the converter
-    raises."""
+    raises. The result can be a `Converted`."""
     if not _registry:
         return value
     for qualified in qualified_names(value):

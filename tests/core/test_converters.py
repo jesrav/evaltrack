@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from evaltrack.converters import register
+from evaltrack.converters import Converted, register
 from evaltrack.core import converters as registry
 from evaltrack.core.eval_round import RoundAttempt
 from evaltrack.core.user_values import UserValue
@@ -117,3 +117,30 @@ def test_a_second_name_cannot_claim_a_registered_type() -> None:
 def test_a_converter_needs_a_type() -> None:
     with pytest.raises(ValueError, match="names no native_types"):
         register("heavy", native_types=(), convert=_answer_of)
+
+
+def _answer_and_state(value: Any) -> Converted:
+    return Converted(value={"answer": value.answer}, details={"state": value.state})
+
+
+def test_a_converter_can_set_part_of_an_output_apart_into_the_details() -> None:
+    register("heavy", native_types=(HEAVY,), convert=_answer_and_state)
+    attempt = RoundAttempt(case_id="c", output=Heavy("yes"))
+    assert attempt.output == {"answer": "yes"}
+    assert attempt.details == {"state": "x" * 10_000}
+
+
+def test_the_part_set_apart_joins_the_runners_details_and_wins_a_shared_key() -> None:
+    register("heavy", native_types=(HEAVY,), convert=_answer_and_state)
+    attempt = RoundAttempt(
+        case_id="c", output=Heavy("yes"), details={"trace_id": "t", "state": "old"}
+    )
+    assert attempt.details == {"trace_id": "t", "state": "x" * 10_000}
+
+
+def test_the_part_set_apart_is_dropped_for_a_value_that_is_no_output() -> None:
+    """Only an attempt has details, so an input keeps the value alone."""
+    register("heavy", native_types=(HEAVY,), convert=_answer_and_state)
+    attempt = RoundAttempt(case_id="c", inputs=Heavy("yes"))
+    assert attempt.inputs == {"answer": "yes"}
+    assert attempt.details == {}

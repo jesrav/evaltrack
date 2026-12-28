@@ -10,14 +10,29 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    TypeAdapter,
+    model_validator,
+)
 
 from evaltrack.core.results import (
     EvaluatorResult,
     RunnerInfo,
 )
-from evaltrack.core.user_values import UserStr, UserValue, record_once
+from evaltrack.core.user_values import (
+    UserStr,
+    UserValue,
+    record_once,
+    record_with_details,
+)
 from evaltrack.core.views import View, find_registered_renderers, render_registered
+
+# The details as validation stores them, for a renderer that runs before it.
+_DETAILS: TypeAdapter[dict[str, UserValue]] = TypeAdapter(dict[str, UserValue])
 
 
 class AttemptErrorRecord(BaseModel):
@@ -83,24 +98,37 @@ class RoundAttempt(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _render_registered_views(cls, data: Any) -> Any:
-        """Here, because a renderer is matched on the type a value has before
-        validation converts it, and is given the value as it is then stored."""
+    def _record_the_output_and_render_views(cls, data: Any) -> Any:
+        """Here, because both need more than one field. A converter can set part
+        of the output apart into the details. A renderer is matched on the type
+        a value has before validation converts it, and is given the value as it
+        is then stored."""
         if not isinstance(data, dict):
             return data
         fields: dict[str, Any] = data  # pyright: ignore[reportUnknownVariableType]
+        recorded: dict[str, Any] = {}
+        if fields.get("output") is not None:
+            output, set_apart = record_with_details(fields["output"])
+            recorded["output"] = output
+            if set_apart:
+                recorded["details"] = {**(fields.get("details") or {}), **set_apart}
         renderers = find_registered_renderers(fields)
         given = fields.get("views") or {}
         if not renderers or not isinstance(given, dict):
-            return fields
+            return {**fields, **recorded}
         views: dict[Any, Any] = dict(given)  # pyright: ignore[reportUnknownArgumentType]
-        recorded: dict[str, Any] = {}
         for field, name in renderers.items():
             if field in views:
                 continue
-            value = record_once(fields[field])
-            recorded[field] = value
-            view = render_registered(value.value, name=name)
+            if field == "details":
+                value: Any = _DETAILS.validate_python(
+                    recorded.get("details", fields.get("details") or {})
+                )
+            else:
+                if field not in recorded:
+                    recorded[field] = record_once(fields[field])
+                value = recorded[field].value
+            view = render_registered(value, name=name, field=field)
             if view is not None:
                 views[field] = view
         return {**fields, **recorded, "views": views}

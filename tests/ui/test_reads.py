@@ -609,6 +609,23 @@ def test_get_run_defers_a_large_view_and_keeps_its_summary() -> None:
     assert len(whole.json()["views"]["inputs"]["blocks"][0]["text"]) == 20_000
 
 
+def test_get_run_defers_large_details_of_an_attempt() -> None:
+    """A converter can set the steps of an agent run apart into the details, so
+    they can be as large as an output."""
+    repo = RunRepository(MemoryStore())
+    attempt = make_attempt(output="short").model_copy(
+        update={"details": {"agent_run": "s" * 20_000}}
+    )
+    run = make_recorded_run(make_round(attempts=[attempt]))
+    repo.save_run(run)
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run.id}").json()
+    stored = _get_case(data)["attempts"][0]
+    envelope = stored["details"]["$deferred"]
+    assert envelope["field"] == "details" and envelope["attempt"] == 0
+    assert stored["output"] == "short", "the answer stays inline beside them"
+
+
 def test_equal_large_values_in_two_runs_share_a_hash() -> None:
     """The diff view compares two runs by the hash, so equal values must hash
     equal and different ones must not."""

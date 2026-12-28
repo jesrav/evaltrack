@@ -19,7 +19,7 @@ layers =
     ui
     report
     readback
-    marked_test
+    marked_test | integrations
     history | repositories | translators | exporters | context | converters | views | failure
     config | core
 
@@ -36,6 +36,7 @@ source_modules =
     evaltrack.translators
     evaltrack.converters
     evaltrack.views
+    evaltrack.integrations
     evaltrack.context
     evaltrack.failure
 forbidden_modules =
@@ -76,6 +77,7 @@ source_modules =
     evaltrack.report
     evaltrack.readback
     evaltrack.marked_test
+    evaltrack.integrations
     evaltrack.history
     evaltrack.repositories
     evaltrack.translators

@@ -217,3 +217,29 @@ def test_a_run_holding_an_unknown_block_type_still_loads() -> None:
 def test_bytes_in_a_block_are_fingerprinted_like_any_stored_value() -> None:
     view = View(blocks=[blocks.key_value({"file": b"\xff\xfe"})])
     assert "$binary" in view.blocks[0]["items"][0]["value"]
+
+
+def test_render_details_renders_the_details_of_an_attempt_with_that_output() -> None:
+    """With a converter that sets part of the output apart, the renderer of the
+    type shows that part where the run stores it."""
+    evaltrack.converters.register(
+        "ticket",
+        native_types=(TICKET,),
+        convert=lambda ticket: evaltrack.converters.Converted(
+            value=ticket.id, details={"customer": ticket.customer}
+        ),
+    )
+    evaltrack.views.register(
+        "ticket",
+        native_types=(TICKET,),
+        render_details=lambda details: View(summary=details["customer"]),
+    )
+    attempt = RoundAttempt(case_id="c", output=Ticket(1, "Bo"), details={"k": 1})
+    assert attempt.views["details"].summary == "Bo"
+    assert "output" not in attempt.views
+    assert attempt.details == {"k": 1, "customer": "Bo"}
+
+
+def test_register_refuses_a_renderer_that_renders_nothing() -> None:
+    with pytest.raises(ValueError, match="neither render= nor render_details="):
+        evaltrack.views.register("ticket", native_types=(TICKET,))
