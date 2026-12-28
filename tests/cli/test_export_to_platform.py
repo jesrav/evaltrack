@@ -5,6 +5,7 @@ its settings, where the run comes from, the messages and the exit codes.
 """
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -220,6 +221,68 @@ def test_a_platform_that_refuses_exits_1(
     )
 
 
+def test_escape_sequences_from_the_plugin_stay_out_of_the_terminal(
+    tmp_path: Path, install_plugins: InstallPlugins
+) -> None:
+    """The id, the URL and the warnings can carry text from a remote platform."""
+    run_file = write_run_file(tmp_path)
+    fake = FakeExporter(
+        result=ExportResult(
+            platform_run_id="copy\x1b[31m-7",
+            url="https://fake.invalid/\x1b[2J",
+            created=True,
+            warnings=["a tag \x1b[1mwas cut"],
+        )
+    )
+    install_plugins(fake=fake.create)
+
+    result = run_cli(["export", "--to", "fake", "--run-file", str(run_file.path)])
+
+    assert result.code == 0, "a completed export exits 0"
+    assert result.out_lines == [
+        f"exported run {run_file.run_id} to fake as run copy?[31m-7: "
+        "https://fake.invalid/?[2J"
+    ], "an escape character in the id or the URL should be replaced"
+    assert result.err.splitlines() == ["warning: a tag ?[1mwas cut"], (
+        "an escape character in a warning should be replaced"
+    )
+
+
+def test_escape_sequences_in_a_refusal_stay_out_of_the_terminal(
+    tmp_path: Path, install_plugins: InstallPlugins
+) -> None:
+    run_file = write_run_file(tmp_path)
+    fake = FakeExporter(raises_on_export=ExportError("the platform said \x1b[31mno"))
+    install_plugins(fake=fake.create)
+
+    result = run_cli(["export", "--to", "fake", "--run-file", str(run_file.path)])
+
+    assert result.code == 1, "the platform turning the run away exits 1"
+    assert result.err.strip() == "export: the platform said ?[31mno", (
+        "an escape character in the exporter's message should be replaced"
+    )
+
+
+def test_an_exporter_that_returns_no_result_exits_1_as_a_plugin_bug(
+    tmp_path: Path, install_plugins: InstallPlugins
+) -> None:
+    run_file = write_run_file(tmp_path)
+    # A plugin is not bound by the protocol at runtime, so it can return anything.
+    fake = FakeExporter(result=cast("ExportResult", None))
+    install_plugins(fake=fake.create)
+
+    result = run_cli(["export", "--to", "fake", "--run-file", str(run_file.path)])
+
+    assert result.code == 1, "a wrong return value is the plugin's bug, not evaltrack's"
+    assert "export returned NoneType, not an ExportResult" in result.err, (
+        "the traceback should say what the plugin returned"
+    )
+    assert "bug in the plugin, not in evaltrack" in result.err, (
+        "the error says whose bug it is, so it is not reported to evaltrack"
+    )
+    assert result.out == "", "nothing should be reported as exported"
+
+
 @pytest.mark.parametrize(
     "raised", [RuntimeError("boom"), OSError("no route to host")], ids=type
 )
@@ -326,23 +389,33 @@ _TO = ["--to", "fake"]
         ),
         pytest.param(
             ["export", *_TO, "--run-file", "r", "--set", "project"],
-            "--set takes KEY=VALUE",
+            "--set takes KEY=VALUE, and got 'project' with no value",
             id="set-without-a-value",
         ),
         pytest.param(
             ["export", *_TO, "--run-file", "r", "--set", "=x"],
-            "--set takes KEY=VALUE",
+            "--set takes KEY=VALUE, and got a value with no key",
             id="set-without-a-key",
         ),
         pytest.param(
             ["export", "01ABC", "--local", "--set", "project=x"],
-            "--set only apply with --to",
+            "--set only applies with --to. Pass --to or drop it.",
             id="set-without-to",
         ),
         pytest.param(
             ["export", "--local", "--run-file", "run.json"],
-            "--run-file only apply with --to",
+            "--run-file only applies with --to",
             id="run-file-without-to",
+        ),
+        pytest.param(
+            ["export", "--local", "--ref", "pr/1"],
+            "--ref only applies with --to",
+            id="ref-without-to",
+        ),
+        pytest.param(
+            ["export", "01ABC", "--local", "--ref", "pr/1", "--set", "project=x"],
+            "--ref, --set only apply with --to. Pass --to or drop them.",
+            id="two-flags-without-to",
         ),
     ],
 )

@@ -113,19 +113,19 @@ command line with `--set KEY=VALUE`. The command line wins. Every value is a str
 
 ## Reference
 
-::: evaltrack.exporters.protocol.ExporterFactory
+::: evaltrack.exporters.ExporterFactory
 
-::: evaltrack.exporters.protocol.Exporter
+::: evaltrack.exporters.Exporter
 
-::: evaltrack.exporters.protocol.RunSource
+::: evaltrack.exporters.RunSource
 
-::: evaltrack.exporters.protocol.ExportResult
+::: evaltrack.exporters.ExportResult
 
-::: evaltrack.exporters.protocol.ExportError
+::: evaltrack.exporters.ExportError
 
-::: evaltrack.exporters.protocol.ExportSettingsError
+::: evaltrack.exporters.ExportSettingsError
 
-::: evaltrack.exporters.protocol.ExporterUnavailableError
+::: evaltrack.exporters.ExporterUnavailableError
 
 ---
 

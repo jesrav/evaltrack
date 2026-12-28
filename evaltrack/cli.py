@@ -620,7 +620,10 @@ def _find_export_usage_problem(args: argparse.Namespace) -> str | None:
         }
         given = [flag for flag, is_given in only_with_to.items() if is_given]
         if given:
-            return f"{', '.join(given)} only apply with --to. Pass --to or drop them."
+            verb, them = ("applies", "it") if len(given) == 1 else ("apply", "them")
+            return (
+                f"{', '.join(given)} only {verb} with --to. Pass --to or drop {them}."
+            )
         if args.run_id is None:
             return "the following arguments are required: run_id"
         return None if names_repository else needs_repository
@@ -636,9 +639,11 @@ def _find_export_usage_problem(args: argparse.Namespace) -> str | None:
         return needs_repository
     for pair in args.settings:
         key, equals, _ = pair.partition("=")
-        if not equals or not key.strip():
-            # Only the key is echoed: the value can be a URL with a credential.
+        # Only the key is echoed: the value can be a URL with a credential.
+        if not equals:
             return f"--set takes KEY=VALUE, and got {key!r} with no value"
+        if not key.strip():
+            return "--set takes KEY=VALUE, and got a value with no key"
     return None
 
 
@@ -689,9 +694,9 @@ def _export_to_platform(args: argparse.Namespace) -> int:
         # Before the run is read, so invalid settings fail before any work is done.
         exporter = create(_collect_exporter_settings(args, config))
     except ExportSettingsError as exc:
-        _refuse_usage(args, f"--to {args.exporter}: {exc}")
+        _refuse_usage(args, f"--to {args.exporter}: {_printable(str(exc))}")
     except ExportError as exc:
-        print(f"export: {exc}", file=sys.stderr)
+        print(f"export: {_printable(str(exc))}", file=sys.stderr)
         return 1
     except Exception:
         return _report_plugin_bug(args.exporter)
@@ -708,17 +713,29 @@ def _export_to_platform(args: argparse.Namespace) -> int:
         pr = None if tip is None else tip.pr
 
     try:
-        result = exporter.export(run, source=RunSource(ref=args.ref, pr=pr))
+        result = _require_export_result(
+            exporter.export(run, source=RunSource(ref=args.ref, pr=pr))
+        )
     except ExportError as exc:
         # The platform turning the run away is a defined outcome, so exit 1.
-        print(f"export: {exc}", file=sys.stderr)
+        print(f"export: {_printable(str(exc))}", file=sys.stderr)
         return 1
     except Exception:
         return _report_plugin_bug(args.exporter)
     for warning in result.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
+        print(f"warning: {_printable(warning)}", file=sys.stderr)
     print(_describe_export(run, exporter=args.exporter, result=result))
     return 0
+
+
+def _require_export_result(returned: object) -> ExportResult:
+    """What a plugin's `export` returned, once it is known to be a result. The
+    type is checked because a plugin is not bound by the protocol at runtime."""
+    if not isinstance(returned, ExportResult):
+        raise TypeError(
+            f"export returned {type(returned).__name__}, not an ExportResult"
+        )
+    return returned
 
 
 def _report_plugin_bug(exporter: str) -> int:
@@ -737,14 +754,15 @@ def _report_plugin_bug(exporter: str) -> int:
 def _describe_export(run: RunRecord, *, exporter: str, result: ExportResult) -> str:
     """One line on what the export did."""
     where = _printable(exporter)
+    platform_run_id = _printable(result.platform_run_id)
     if result.created:
-        line = f"exported run {run.id} to {where} as run {result.platform_run_id}"
+        line = f"exported run {run.id} to {where} as run {platform_run_id}"
     else:
         line = (
-            f"run {run.id} is already in {where} as run "
-            f"{result.platform_run_id}, so nothing was written"
+            f"run {run.id} is already in {where} as run {platform_run_id}, so "
+            "nothing was written"
         )
-    return line if result.url is None else f"{line}: {result.url}"
+    return line if result.url is None else f"{line}: {_printable(result.url)}"
 
 
 class _RunNotFound(Exception):
