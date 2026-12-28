@@ -63,9 +63,11 @@ jobs:
 
   # The versioned docs follow the package: a release that never reached PyPI
   # gets no docs, and a docs failure cannot block the publish. `latest` moves
-  # to this version. `dev` is docs.yml's, built from main.
+  # to this version. `dev` is docs.yml's, built from main. A pre-release does not get
+  # docs of its own. Otherwise `latest` would describe a version that
+  # `pip install evaltrack` does not install.
   deploy-docs:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && !github.event.release.prerelease
     needs: publish
     runs-on: ubuntu-latest
     permissions:
