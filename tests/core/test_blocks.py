@@ -3,7 +3,7 @@ page could draw."""
 
 import pytest
 
-from evaltrack.views import blocks
+from evaltrack.views import View, blocks
 
 
 def test_markdown() -> None:
@@ -105,3 +105,11 @@ def test_steps_hold_each_step_with_what_is_known_of_it() -> None:
 def test_steps_refuse_a_step_without_a_title() -> None:
     with pytest.raises(ValueError, match="step 0 needs a 'kind' and a 'title'"):
         blocks.steps([{"kind": "model"}])
+
+
+def test_a_table_cell_can_be_a_badge() -> None:
+    status = blocks.badge("exceeds", tone="warn")
+    view = View(blocks=[blocks.table(["status", "rule"], rows=[[status, "2.5 m"]])])
+    assert view.model_dump(mode="json")["blocks"][0]["rows"] == [
+        [{"type": "badge", "text": "exceeds", "tone": "warn"}, "2.5 m"]
+    ]

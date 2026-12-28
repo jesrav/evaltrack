@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
   the evaluators it names. The renderer gets the result and the attempt it judges. The view is
   stored on the result and shown in its card.
+- A table cell or a `key_value` value can be a badge, to colour a short status.
 - A section of the case pane, such as the output, closes and opens with a click on its heading. The
   dashboard remembers the choice, and a section opened from a cell in the table stays open.
 - `max_file_size_mb` under `[tool.evaltrack]` sets the largest file whose content a run keeps. The

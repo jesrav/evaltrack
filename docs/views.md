@@ -118,7 +118,9 @@ does not get the view.
 In a markdown block, raw HTML is shown as text and never runs. An image from the web is not loaded,
 because a report must open with no network. The content of a chat message is drawn as markdown too.
 
-A value in a `key_value` block or in a table cell that is not text is shown as a JSON tree.
+A value in a `key_value` block or in a table cell can be a badge, which gives a short status its
+colour: `[blocks.badge("exceeds", tone="warn"), "Minimum 2.5 m"]` is a row. Any other value that is
+not text is shown as a JSON tree.
 
 A step of a timeline has a `kind`, a `title` and its own blocks, and it can show the tokens it used
 and how long it took. The reader can fold each step.

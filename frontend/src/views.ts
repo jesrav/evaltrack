@@ -169,6 +169,16 @@ function readKnownBlock(
 }
 
 /** One stored block, or an `unknown` block holding it when it cannot be read. */
+/** `raw` as a badge, or null when it is not one. A badge is the one block a
+ *  table cell or a `key_value` value can hold, to colour a short status. */
+export function readBadge(
+  raw: unknown,
+): Extract<Block, { type: "badge" }> | null {
+  if (!isRecord(raw) || raw.type !== "badge") return null;
+  const block = readBlock(raw);
+  return block !== null && block.type === "badge" ? block : null;
+}
+
 export function readBlock(raw: unknown, depth = 0): Block {
   const known = isRecord(raw) ? readKnownBlock(raw, depth) : null;
   if (known) return known;

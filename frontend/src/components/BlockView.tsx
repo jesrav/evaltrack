@@ -5,6 +5,7 @@ import Markdown from "markdown-to-jsx";
 import type { ComponentPropsWithoutRef } from "react";
 import { formatFallbackString } from "../extract";
 import { formatDuration } from "../format";
+import { readBadge } from "../views";
 import type { Block, ChatMessage, Step } from "../views";
 import { FileView } from "./FileView";
 import { JsonView } from "./JsonView";
@@ -172,11 +173,15 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   );
 }
 
-/** A value inside a block. Text and numbers read as text, and a structure
- *  keeps the tree that the raw pane gives it. */
+/** A value inside a block. Text and numbers read as text, a badge is drawn
+ *  as one, and any other structure keeps the tree that the raw pane gives it. */
 function BlockValue({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
     return <span className="json-null">—</span>;
+  }
+  const badge = readBadge(value);
+  if (badge !== null) {
+    return <span className={`block-badge ${badge.tone}`}>{badge.text}</span>;
   }
   if (typeof value === "object") return <JsonView value={value} />;
   if (typeof value === "string") return <>{value}</>;

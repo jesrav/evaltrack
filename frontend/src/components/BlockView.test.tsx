@@ -88,6 +88,28 @@ describe("the other blocks", () => {
     expect(html).toMatch(/block-chat-message other.*hello/s);
   });
 
+  it("draws a badge in a table cell or a value as a badge", () => {
+    const status = { type: "badge", text: "exceeds", tone: "warn" };
+    const html = render(
+      { type: "table", columns: ["status"], rows: [[status]] },
+      { type: "key_value", items: [{ label: "Status", value: status }] },
+    );
+    expect(
+      html.match(/<span class="block-badge warn">exceeds<\/span>/g),
+    ).toHaveLength(2);
+    expect(html).not.toContain("json-");
+  });
+
+  it("keeps showing any other structure in a cell as a tree", () => {
+    const html = render({
+      type: "table",
+      columns: ["value"],
+      rows: [[{ type: "markdown", text: "# no" }]],
+    });
+    expect(html).not.toContain("<h1");
+    expect(html).toContain("markdown");
+  });
+
   it("starts a collapsed section folded", () => {
     const open = render({ type: "section", title: "T", blocks: [] });
     const folded = render({
