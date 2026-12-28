@@ -10,6 +10,7 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
+    PositiveFloat,
     ValidationError,
     model_validator,
 )
@@ -54,6 +55,8 @@ class EvaltrackConfig(BaseModel):
         store_files: Whether a run keeps the content of the files in its
             values, such as an image in the inputs. False keeps a fingerprint
             only, so no file leaves the test session.
+        max_file_size_mb: The largest file whose content a run keeps, in
+            megabytes. A larger file is a fingerprint only.
         export: The settings of each exporter plugin, by the name given to
             `evaltrack export --to`. A plugin decides which keys it takes, so
             an unknown key is the plugin's to refuse, not this table's.
@@ -65,6 +68,7 @@ class EvaltrackConfig(BaseModel):
     remote: str | None = None
     pr_url_template: PrUrlTemplate | None = None
     store_files: bool = True
+    max_file_size_mb: PositiveFloat = 1.0
     export: dict[str, dict[str, str]] = {}
 
     @model_validator(mode="before")

@@ -88,6 +88,7 @@ class _SessionState:
     # Where the session keeps the content of files until the run is saved.
     # None when the project stores no files.
     file_spool: Path | None = None
+    max_file_bytes: int = MAX_STORED_FILE_BYTES
     # On the controller, removes the spool.
     cleanup: contextlib.ExitStack = dataclasses.field(
         default_factory=contextlib.ExitStack
@@ -189,6 +190,7 @@ def pytest_configure(config: pytest.Config) -> None:
     )
     config.stash[_state_key] = state
     if evaltrack_config.store_files:
+        state.max_file_bytes = int(evaltrack_config.max_file_size_mb * 1024 * 1024)
         _prepare_file_spool(config, state)
     if not _in_xdist_worker(config):
         config.pluginmanager.register(
@@ -433,7 +435,7 @@ def _evaltrack_context(  # pyright: ignore[reportUnusedFunction]
     # Only inside a marked test, so that bytes any other code fingerprints in
     # this process are not kept.
     collecting = (
-        collect_files(DirectorySink(state.file_spool))
+        collect_files(DirectorySink(state.file_spool), max_bytes=state.max_file_bytes)
         if state.file_spool is not None
         else contextlib.nullcontext()
     )
@@ -740,7 +742,7 @@ def _save_recorded_run(config: pytest.Config) -> bool:
         else None
     )
     if read_file is not None:
-        state.oversize_files = _count_oversize_files(run)
+        state.oversize_files = _count_oversize_files(run, limit=state.max_file_bytes)
 
     if state.output_file:
         run_path = Path(state.output_file)
@@ -800,18 +802,20 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # n
             session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
 
 
-def _count_oversize_files(run: RunRecord) -> int:
+def _count_oversize_files(run: RunRecord, *, limit: int) -> int:
     """How many files in `run` are a fingerprint only because of their size."""
     return len(
         {
             inner["sha256"]
             for inner in iter_fingerprints(dump_plain(run))
-            if not inner.get("stored") and inner["size"] > MAX_STORED_FILE_BYTES
+            if not inner.get("stored") and inner["size"] > limit
         }
     )
 
 
-def describe_files(saved: FilesCopied | None, *, oversize: int) -> list[str]:
+def describe_files(
+    saved: FilesCopied | None, *, oversize: int, limit: int
+) -> list[str]:
     """The lines of the session report about the files of the run. Empty when the
     run holds no file."""
     lines: list[str] = []
@@ -826,8 +830,9 @@ def describe_files(saved: FilesCopied | None, *, oversize: int) -> list[str]:
         )
     if oversize:
         lines.append(
-            f"{oversize} file(s) larger than {_format_size(MAX_STORED_FILE_BYTES)} "
-            "are stored as a fingerprint, without their content."
+            f"{oversize} file(s) larger than {_format_size(limit)} are stored "
+            "as a fingerprint, without their content. Raise max_file_size_mb "
+            "under [tool.evaltrack] to store them."
         )
     return lines
 
@@ -879,7 +884,9 @@ def pytest_terminal_summary(  # noqa: PLR0917
     state = config.stash[_state_key]
     run_id = state.failed_run_id
     large_outputs = state.recorder.large_outputs
-    file_lines = describe_files(state.files_saved, oversize=state.oversize_files)
+    file_lines = describe_files(
+        state.files_saved, oversize=state.oversize_files, limit=state.max_file_bytes
+    )
     if run_id is None and not large_outputs and not file_lines:
         return
     terminalreporter.write_sep("=", "evaltrack", cyan=True, bold=True)

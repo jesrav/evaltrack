@@ -39,12 +39,13 @@ pr_url_template = "https://github.com/OWNER/REPO/pull/{pr}"
 # pr_url_template = "https://dev.azure.com/ORG/PROJECT/_git/REPO/pullrequest/{pr}"
 ```
 
-| key               | default        | meaning                                                                                                                               |
-| ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `local`           | `./.evaltrack` | the plugin's save target and the dashboard's **Local** mount                                                                          |
-| `remote`          | unset          | the shared repository, which holds `baseline` and the mainline: default target for `push`/`promote`, the dashboard's **Remote** mount |
-| `pr_url_template` | unset          | `http(s)` URL template with a `{pr}` placeholder, used as a PR ref's link target                                                      |
-| `store_files`     | `true`         | whether a run keeps the content of the [files](./outputs.md#files) in its values. `false` keeps a fingerprint only                    |
+| key                | default        | meaning                                                                                                                               |
+| ------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`            | `./.evaltrack` | the plugin's save target and the dashboard's **Local** mount                                                                          |
+| `remote`           | unset          | the shared repository, which holds `baseline` and the mainline: default target for `push`/`promote`, the dashboard's **Remote** mount |
+| `pr_url_template`  | unset          | `http(s)` URL template with a `{pr}` placeholder, used as a PR ref's link target                                                      |
+| `store_files`      | `true`         | whether a run keeps the content of the [files](./outputs.md#files) in its values. `false` keeps a fingerprint only                    |
+| `max_file_size_mb` | `1`            | the largest file whose content a run keeps, in megabytes. A larger file is a fingerprint only                                         |
 
 An exporter plugin has a table of its own, `[tool.evaltrack.export.<exporter>]`, for
 [`evaltrack export --to`](./cli.md#evaltrack-export). Each plugin decides which keys its table

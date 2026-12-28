@@ -27,6 +27,11 @@ import {
   sectionOfKind,
 } from "../caseSections";
 import type { CaseFocus, CaseSectionId } from "../caseSections";
+import {
+  isCollapsed,
+  readCollapsed,
+  toggleCollapsed,
+} from "../collapsedSections";
 import type { CaseTrend } from "../scoreTrend";
 import type {
   AttemptRecord,
@@ -415,6 +420,7 @@ function CasePane({
   const scrollToFocus = useCallback((el: HTMLElement | null) => {
     el?.scrollIntoView({ block: "start" });
   }, []);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
 
   return (
     <div className="case-pane">
@@ -431,19 +437,59 @@ function CasePane({
             anchor === buildAnchorKey(section.id) ? scrollToFocus : undefined
           }
         >
-          <h3 className="case-section-title">{section.label}</h3>
-          <CaseSectionBody
-            section={section.id}
-            caseResult={caseResult}
-            attempt={current}
-            trends={trends}
-            anchor={anchor}
-            scrollToFocus={scrollToFocus}
-            tab={tab}
-          />
+          <CaseSection
+            label={section.label}
+            collapsed={isCollapsed(collapsed, section.id, anchor)}
+            onToggle={() =>
+              setCollapsed((now) => toggleCollapsed(now, section.id))
+            }
+          >
+            <CaseSectionBody
+              section={section.id}
+              caseResult={caseResult}
+              attempt={current}
+              trends={trends}
+              anchor={anchor}
+              scrollToFocus={scrollToFocus}
+              tab={tab}
+            />
+          </CaseSection>
         </section>
       ))}
     </div>
+  );
+}
+
+// A section's heading, which opens and closes it, and its body when open. A
+// long output would otherwise push every later section far down.
+function CaseSection({
+  label,
+  collapsed,
+  onToggle,
+  children,
+}: {
+  label: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <h3 className="case-section-title">
+        <button
+          type="button"
+          className="case-section-toggle"
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+        >
+          <span className="case-section-caret" aria-hidden="true">
+            {collapsed ? "▸" : "▾"}
+          </span>
+          {label}
+        </button>
+      </h3>
+      {!collapsed && children}
+    </>
   );
 }
 

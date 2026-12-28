@@ -3,6 +3,7 @@ the repository or beside the run file."""
 
 import hashlib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,7 +20,7 @@ _SHA = hashlib.sha256(_PNG).hexdigest()
 _IMAGE_TASK = f"return {{'answer': x, 'image': {_PNG!r}}}"
 
 
-def _read_output(run_file: Path) -> dict[str, object]:
+def _read_output(run_file: Path) -> dict[str, Any]:
     case = read_run(run_file)["tests"]["test_x.py::test_eval"]["cases"]["c"]
     return case["attempts"][0]["output"]
 
@@ -66,6 +67,32 @@ def test_a_project_that_stores_no_files_keeps_the_fingerprint_only(
     }
     assert not (tmp_path / "run.json.files").exists()
     result.stdout.no_fnmatch_line("*The run stores*")
+
+
+def test_a_project_can_raise_the_size_of_the_files_it_stores(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    pytester.makepyprojecttoml("[tool.evaltrack]\nmax_file_size_mb = 2\n")
+    pytester.makepyfile(
+        test_x=make_eval_source(task="return b'\\x00\\xff' * (600 * 1024)")
+    )
+    run_file = tmp_path / "run.json"
+    result = run_pytest(pytester, f"--evaltrack-run-file={run_file}")
+    result.assert_outcomes(passed=1)
+    assert _read_output(run_file)["$binary"]["stored"] is True
+    result.stdout.no_fnmatch_line("*larger than*")
+
+
+def test_a_project_can_lower_the_size_of_the_files_it_stores(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    pytester.makepyprojecttoml("[tool.evaltrack]\nmax_file_size_mb = 0.00001\n")
+    pytester.makepyfile(test_x=make_eval_source(task=_IMAGE_TASK))
+    run_file = tmp_path / "run.json"
+    result = run_pytest(pytester, f"--evaltrack-run-file={run_file}")
+    result.assert_outcomes(passed=1)
+    assert "stored" not in _read_output(run_file)["image"]["$binary"]
+    result.stdout.fnmatch_lines(["*1 file(s) larger than 10 B are stored*"])
 
 
 def test_a_file_over_the_limit_is_reported_and_not_stored(

@@ -2331,6 +2331,27 @@ button {
   color: var(--fg);
 }
 
+/* The heading is the control that opens and closes its section, so it looks
+   like the heading and not like a button. */
+.case-section-toggle {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  cursor: pointer;
+}
+
+.case-section-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.case-section-caret {
+  width: 10px;
+  color: var(--muted);
+}
+
 .case-evaluators {
   display: flex;
   flex-direction: column;

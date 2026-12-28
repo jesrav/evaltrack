@@ -144,7 +144,8 @@ content is the same.
 Know these limits:
 
 - A file larger than 1 MB is not stored. The run holds its fingerprint, and pytest says how many
-  files that applies to.
+  files that applies to. To store larger files, set `max_file_size_mb` under `[tool.evaltrack]`.
+  Each stored file makes the repository larger, and `evaltrack push` copies it to the remote.
 - With `--evaltrack-run-file run.json`, the files are written to the directory `run.json.files`
   beside the run file. `evaltrack push` and `evaltrack report --run-file` read them from there, so
   keep the two together, for example in the same CI artifact.
