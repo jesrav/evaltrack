@@ -1,10 +1,17 @@
 """Fakes that tests inject in place of a real object."""
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 import pytest
 
+from evaltrack.core.run_record import RunRecord
+from evaltrack.exporters import (
+    ExportResult,
+    RunSource,
+)
 from evaltrack.repositories import RunRepository
 from evaltrack.repositories.store import ObjectNotFoundError, ObjectStore
 
@@ -78,3 +85,52 @@ def mount_fake_azure(monkeypatch: pytest.MonkeyPatch, store: ObjectStore) -> str
 
     monkeypatch.setattr(azure, "open_from_url", open_from_url)
     return "azure://x"
+
+
+@dataclass
+class FakeExporter:
+    """An exporter that keeps what it was asked to export, and answers with
+    `result` or raises `raises_on_export`."""
+
+    settings: dict[str, str] = field(default_factory=dict[str, str])
+    exported: list[tuple[RunRecord, RunSource]] = field(
+        default_factory=list[tuple[RunRecord, RunSource]]
+    )
+    result: ExportResult = ExportResult(platform_run_id="copy-1", created=True)
+    raises_on_export: Exception | None = None
+    raises_on_create: Exception | None = None
+
+    def create(self, settings: Mapping[str, str]) -> "FakeExporter":
+        """The plugin's factory. It keeps the settings it was made from."""
+        if self.raises_on_create is not None:
+            raise self.raises_on_create
+        self.settings = dict(settings)
+        return self
+
+    def export(self, run: RunRecord, *, source: RunSource) -> ExportResult:
+        if self.raises_on_export is not None:
+            raise self.raises_on_export
+        self.exported.append((run, source))
+        return self.result
+
+
+@dataclass(frozen=True)
+class FakeEntryPoint:
+    """An entry point of the exporter group that loads `loads`, or raises it."""
+
+    name: str
+    loads: object
+    value: str = "fake_plugin:create"
+    dist: None = None
+
+    def load(self) -> Any:
+        if isinstance(self.loads, Exception):
+            raise self.loads
+        return self.loads
+
+
+class InstallPlugins(Protocol):
+    """Makes the given exporter plugins the installed ones, for one test. Each
+    name maps to what it loads, or to the exception its import raises."""
+
+    def __call__(self, **by_name: object) -> None: ...

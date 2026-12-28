@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 import evaltrack.report.page as report_module
+from evaltrack.exporters import registry
 
+from .fakes import FakeEntryPoint, InstallPlugins
 from .report_support import TEMPLATE
 
 
@@ -36,3 +38,14 @@ def report_template(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path.write_text(TEMPLATE, encoding="utf-8")
     monkeypatch.setattr(report_module, "TEMPLATE_PATH", path)
     return path
+
+
+@pytest.fixture
+def install_plugins(monkeypatch: pytest.MonkeyPatch) -> InstallPlugins:
+    """Stand in for the installed exporter plugins."""
+
+    def install(**by_name: object) -> None:
+        installed = [FakeEntryPoint(name, loads) for name, loads in by_name.items()]
+        monkeypatch.setattr(registry, "_installed_entry_points", lambda: installed)
+
+    return install
