@@ -98,17 +98,27 @@ _EVALUATOR_VIEW_CONFTEST = """\
 import evaltrack.views
 from evaltrack.views import blocks
 
-def render(result):
+def render(result, *, attempt):
     return evaltrack.views.View(
-        summary="judge said " + str(result["value"]),
-        blocks=[blocks.markdown(result["reason"] or "no reason")],
+        summary="judge said " + str(result["value"]) + " of " + attempt["output"],
+        blocks=[
+            blocks.markdown(result["reason"] or "no reason"),
+            blocks.key_value(result["details"]),
+        ],
     )
 
 evaltrack.views.register_evaluator("judge", evaluators=("_Evaluator",), render=render)
 """
 
+_DETAILED_EVALUATOR = """\
+add_result_details(ctx, "_Evaluator", details={"compared": [ctx.output, ctx.expected_output]})
+return EvaluationReason(value=True, reason="it matches")
+"""
 
-def test_a_renderer_for_an_evaluator_stores_a_view_on_its_results(
+_IMPORT_ADD = "from evaltrack.translators.pydantic_evals import add_result_details"
+
+
+def test_a_renderer_for_an_evaluator_gets_the_result_its_details_and_the_attempt(
     pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The nested session runs in this process, so its registration would
@@ -116,15 +126,43 @@ def test_a_renderer_for_an_evaluator_stores_a_view_on_its_results(
     monkeypatch.setattr(view_registry, "_evaluator_registry", {})
     pytester.makeconftest(_EVALUATOR_VIEW_CONFTEST)
     pytester.makepyfile(
-        test_x=make_eval_source(
-            evaluator="return EvaluationReason(value=True, reason='it matches')"
-        )
+        test_x=make_eval_source(preamble=_IMPORT_ADD, evaluator=_DETAILED_EVALUATOR)
     )
     run_file = tmp_path / "run.json"
     run_pytest(pytester, f"--evaltrack-run-file={run_file}").assert_outcomes(passed=1)
     case = read_run(run_file)["tests"]["test_x.py::test_eval"]["cases"]["c"]
-    assert case["attempts"][0]["results"]["_Evaluator"]["view"] == {
-        "summary": "judge said True",
-        "blocks": [{"type": "markdown", "text": "it matches"}],
+    attempt = case["attempts"][0]
+    result = attempt["results"]["_Evaluator"]
+    assert result["details"] == {"compared": ["x", "x"]}
+    assert result["view"] == {
+        "summary": "judge said True of x",
+        "blocks": [
+            {"type": "markdown", "text": "it matches"},
+            {
+                "type": "key_value",
+                "items": [{"label": "compared", "value": ["x", "x"]}],
+            },
+        ],
         "renderer": "judge",
     }
+    assert "attributes" not in attempt["details"], (
+        "the details of a result are stored on the result only"
+    )
+
+
+def test_details_for_a_result_that_no_evaluator_returned_are_refused(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makepyfile(
+        test_x=make_eval_source(
+            preamble=_IMPORT_ADD,
+            evaluator='add_result_details(ctx, "Typo", details={"a": 1})\nreturn True',
+        )
+    )
+    result = run_pytest(pytester)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*add_result_details named 'Typo' on case 'c'*results of the case are _Evaluator*"
+        ]
+    )

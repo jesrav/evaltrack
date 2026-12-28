@@ -6,12 +6,19 @@ row from 1 when the user named none. Under `repeat=N` the N expansions share a
 
 An assertion is its own verdict and a score is barred. A label is refused,
 since evaltrack gates on every result.
+
+pydantic-evals keeps only the value and the reason of what an evaluator
+returns. `add_result_details` is how an evaluator gives a result more than that.
 """
 
 import importlib.metadata
 from typing import Any
 
-from pydantic_evals.evaluators import EvaluationResult, EvaluatorFailure
+from pydantic_evals.evaluators import (
+    EvaluationResult,
+    EvaluatorContext,
+    EvaluatorFailure,
+)
 from pydantic_evals.reporting import EvaluationReport, ReportCase, ReportCaseFailure
 
 from evaltrack.core.errors import EvalDefinitionError
@@ -29,8 +36,35 @@ from evaltrack.core.results import (
 
 NAME = "pydantic-evals"
 
+# Where `add_result_details` keeps the details until the report is translated.
+_RESULT_DETAILS_ATTRIBUTE = "evaltrack.result_details"
+
 # A task that raised is reported apart from the cases.
 _ReportAttempt = ReportCase | ReportCaseFailure
+
+
+def add_result_details(
+    ctx: EvaluatorContext[Any, Any, Any], name: str, *, details: dict[str, Any]
+) -> None:
+    """Give the result `name` of this evaluation structured details, from inside
+    an evaluator.
+
+    evaltrack stores them in the `details` of the result, where a renderer for
+    the evaluator finds them. Use it for what the evaluator worked out beyond
+    its value and its reason, such as the items a judge found missing. A second
+    call for the same result adds to the first.
+
+    Args:
+        ctx: The context the evaluator was called with.
+        name: The name of the result. An evaluator that returns one value
+            names it after its class, unless it sets another name.
+        details: What to store. An attempt whose evaluator returns no result
+            called `name` is refused when the eval is recorded.
+    """
+    # pydantic-evals hands an evaluator the dict that the report of the case
+    # keeps, which is the one place an evaluator can leave something.
+    per_result = ctx.attributes.setdefault(_RESULT_DETAILS_ATTRIBUTE, {})
+    per_result.setdefault(name, {}).update(details)
 
 
 def _case_id(attempt: _ReportAttempt) -> str:
@@ -71,19 +105,27 @@ def _build_error(failure: EvaluatorFailure) -> AttemptErrorRecord:
     return AttemptErrorRecord(message=failure.error_message, evaluator=failure.name)
 
 
-def _build_results(case: Any) -> dict[str, EvaluatorResult]:
-    results: dict[str, EvaluatorResult] = {}
-    for name, result in case.assertions.items():
-        results[name] = EvaluatorResult(
+def _build_results(case: ReportCase) -> dict[str, EvaluatorResult]:
+    __tracebackhide__ = True
+    details: dict[str, dict[str, Any]] = case.attributes.get(
+        _RESULT_DETAILS_ATTRIBUTE, {}
+    )
+    results = {
+        name: EvaluatorResult(
             value=result.value,
             reason=result.reason,
             evaluator=_build_evaluator(result),
+            details=details.get(name, {}),
         )
-    for name, result in case.scores.items():
-        results[name] = EvaluatorResult(
-            value=result.value,
-            reason=result.reason,
-            evaluator=_build_evaluator(result),
+        for name, result in (*case.assertions.items(), *case.scores.items())
+    }
+    unknown = sorted(set(details) - set(results))
+    if unknown:
+        raise EvalDefinitionError(
+            f"evaltrack: add_result_details named {', '.join(map(repr, unknown))} "
+            f"on case {case.name!r}, and no evaluator returned a result of that "
+            f"name. The results of the case are {', '.join(sorted(results))}. "
+            "Details for a result that does not exist would be lost."
         )
     return results
 
@@ -95,8 +137,13 @@ def _build_case_details(case: ReportCase) -> dict[str, Any]:
     details = _build_details(case)
     if case.metrics:
         details["metrics"] = case.metrics
-    if case.attributes:
-        details["attributes"] = case.attributes
+    attributes = {
+        key: value
+        for key, value in case.attributes.items()
+        if key != _RESULT_DETAILS_ATTRIBUTE
+    }
+    if attributes:
+        details["attributes"] = attributes
     return details
 
 

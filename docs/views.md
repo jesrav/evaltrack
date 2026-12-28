@@ -190,27 +190,60 @@ A renderer can also say how to show what an evaluator answered. Register it for 
 name, with `evaltrack.views.register_evaluator`:
 
 ```python
-def render_judge(result: dict[str, Any]) -> View:
-    rubric = result["details"].get("rubric", {})
+def render_exact_match(result: dict[str, Any], *, attempt: dict[str, Any]) -> View:
     return View(
-        summary=result["reason"],
+        summary="match" if result["value"] else "mismatch",
         blocks=[
-            blocks.markdown(result["reason"] or ""),
-            blocks.table(["criterion", "met"], rows=[[k, v] for k, v in rubric.items()]),
+            blocks.key_value(
+                {"Expected": attempt["expected_output"], "Got": attempt["output"]}
+            )
         ],
     )
 
 
-evaltrack.views.register_evaluator("judge", evaluators=("LLMJudge",), render=render_judge)
+evaltrack.views.register_evaluator(
+    "exact-match", evaluators=("EqualsExpected",), render=render_exact_match
+)
 ```
 
 The name of an evaluator is the one the run stores in `evaluator.name`. For pydantic-evals, that is
-the name of the evaluator's class. The renderer gets the whole result as the run stores it: `value`,
-`reason`, `evaluator`, `details`, and the `verdict` and `bar` the result reached. The view is stored
-on the result, and the pane shows it at the top of the result's card.
+the name of the evaluator's class.
 
-Two registrations cannot claim the same evaluator. A renderer that raises gives no view, as for a
-value.
+The renderer gets two values, both as the run stores them:
+
+- `result` is the result: `value`, `reason`, `evaluator`, `details`, and the `verdict` and `bar` the
+  result reached.
+- `attempt` is the attempt that the result judges: `case_id`, `inputs`, `expected_output`,
+  `metadata`, `output` and `details`. Use it to show what the evaluator compared. This works for
+  every eval runner, because it needs nothing from the evaluator.
+
+The view is stored on the result, and the pane shows it at the top of the result's card. Two
+registrations cannot claim the same evaluator. A renderer that raises gives no view, as for a value.
+
+### Details from the evaluator
+
+Some of what an evaluator works out cannot be computed again from the attempt, such as the items
+that a judge model found missing. Such data belongs in the `details` of the result. Each
+[translator](./translators.md) fills `details` from what its eval runner reports.
+
+pydantic-evals keeps only the value and the reason of a result. To give a result details, call
+`add_result_details` in the evaluator:
+
+```python
+from evaltrack.translators.pydantic_evals import add_result_details
+
+
+@dataclass
+class Judge(Evaluator[str, str]):
+    async def evaluate(self, ctx: EvaluatorContext[str, str]) -> EvaluationReason:
+        verdict = await ask_the_judge(ctx.output)
+        add_result_details(ctx, "Judge", details={"missing": verdict.missing})
+        return EvaluationReason(value=verdict.score, reason=verdict.reason)
+```
+
+The second argument is the name of the result. evaltrack refuses details for a result that no
+evaluator returned. The renderer then reads `result["details"]["missing"]`, and the reason stays a
+sentence for a person.
 
 ## Large views
 

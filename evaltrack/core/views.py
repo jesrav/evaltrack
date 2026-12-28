@@ -16,7 +16,8 @@ the stored value, so a view can never show what the run does not hold.
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final, Literal
+from functools import partial
+from typing import Any, Final, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -128,11 +129,20 @@ def register(
     )
 
 
-_evaluator_registry: dict[str, tuple[tuple[str, ...], Renderer]] = {}
+class EvaluatorRenderer(Protocol):
+    """Renders one result of an evaluator. Experimental."""
+
+    def __call__(self, result: Any, *, attempt: Any) -> View:
+        """The view of `result`, from the result and the attempt it judges,
+        both as a run stores them."""
+        ...
+
+
+_evaluator_registry: dict[str, tuple[tuple[str, ...], EvaluatorRenderer]] = {}
 
 
 def register_evaluator(
-    name: str, *, evaluators: tuple[str, ...], render: Renderer
+    name: str, *, evaluators: tuple[str, ...], render: EvaluatorRenderer
 ) -> None:
     """Register a renderer for the results of the given evaluators. A later
     `register_evaluator` under the same name replaces the earlier one.
@@ -142,10 +152,14 @@ def register_evaluator(
         evaluators: The names of the evaluators whose results to render, as
             the run stores them in `evaluator.name`. For pydantic-evals that is
             the name of the evaluator's class.
-        render: Takes one result as the run stores it, a dict with `value`,
-            `reason`, `evaluator` and `details`, and returns its `View`. It
-            fails like a renderer of a value: the result gets no view, and a
-            warning is logged.
+        render: Called as `render(result, attempt=attempt)`, and returns the
+            `View` of the result. `result` is one result as the run stores
+            it, a dict with `value`, `reason`, `evaluator` and `details`.
+            `attempt` is the attempt the result judges, a dict with
+            `case_id`, `inputs`, `expected_output`, `metadata`, `output` and
+            `details`, so that a view can show what the evaluator compared
+            whichever eval runner made the result. It fails like a renderer
+            of a value: the result gets no view, and a warning is logged.
 
     Raises:
         ValueError: when `evaluators` is empty, or when another name already
@@ -169,14 +183,19 @@ def register_evaluator(
     _evaluator_registry[name] = (evaluators, render)
 
 
-def render_evaluator_result(result: Any, *, evaluator: str) -> View | None:
+def render_evaluator_result(
+    result: Any, *, evaluator: str, attempt: Callable[[], Any]
+) -> View | None:
     """The view the renderer registered for `evaluator` gives `result`, one
     result as a run stores it. None when no renderer claims the evaluator, or
-    when it failed."""
+    when it failed. `attempt` gives the attempt as a run stores it, and is
+    called only when a renderer claims the evaluator."""
     for name, (claimed, render) in _evaluator_registry.items():
         if evaluator in claimed:
+            # The loop ends at the return below, so `render` is not rebound.
+            render_result = partial(render, attempt=attempt())
             view = render_view(
-                result, render=render, described=f"the {name!r} renderer"
+                result, render=render_result, described=f"the {name!r} renderer"
             )
             return None if view is None else view.model_copy(update={"renderer": name})
     return None

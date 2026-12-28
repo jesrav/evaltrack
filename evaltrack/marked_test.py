@@ -256,12 +256,40 @@ def _apply_marker_views(
     return eval_round.model_copy(update={"attempts": attempts})
 
 
+_ATTEMPT_FIELDS_FOR_A_RENDERER = {
+    "case_id",
+    "inputs",
+    "expected_output",
+    "metadata",
+    "output",
+    "details",
+}
+
+
+def _stored_once(attempt: RoundAttempt) -> Callable[[], Any]:
+    """Gives the attempt as a run stores it, dumped on the first call only. An
+    attempt can be large, and most have no renderer for any of their results."""
+    stored: list[Any] = []
+
+    def get() -> Any:
+        if not stored:
+            stored.append(
+                to_stored_form(
+                    dump_plain(attempt, include=_ATTEMPT_FIELDS_FOR_A_RENDERER)
+                )
+            )
+        return stored[0]
+
+    return get
+
+
 def _apply_evaluator_views(eval_round: EvalRound) -> EvalRound:
     """A copy of `eval_round` with a view on every result whose evaluator has a
     registered renderer. `eval_round` itself when no result gets one."""
     attempts: list[RoundAttempt] = []
     rendered = False
     for attempt in eval_round.attempts:
+        stored_attempt = _stored_once(attempt)
         results = dict(attempt.results)
         for key, result in attempt.results.items():
             if result.view is not None:
@@ -269,6 +297,7 @@ def _apply_evaluator_views(eval_round: EvalRound) -> EvalRound:
             view = render_evaluator_result(
                 to_stored_form(dump_plain(result, exclude={"view"})),
                 evaluator=result.evaluator.name,
+                attempt=stored_attempt,
             )
             if view is not None:
                 results[key] = result.model_copy(update={"view": view})

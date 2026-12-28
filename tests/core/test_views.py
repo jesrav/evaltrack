@@ -253,26 +253,49 @@ def evaluator_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry, "_evaluator_registry", {})
 
 
-def _render_result(result: Any) -> View:
-    return View(summary=f"{result['evaluator']['name']}: {result['value']}")
+_ATTEMPT = {"case_id": "c", "inputs": "in", "output": {"answer": "out"}}
+
+
+def _render_result(result: Any, *, attempt: Any) -> View:
+    return View(
+        summary=f"{result['evaluator']['name']}: {result['value']} "
+        f"for {attempt['output']['answer']}"
+    )
+
+
+def _view_of(result: Any, *, evaluator: str) -> View | None:
+    return registry.render_evaluator_result(
+        result, evaluator=evaluator, attempt=lambda: _ATTEMPT
+    )
 
 
 @pytest.mark.usefixtures("evaluator_registry")
 def test_a_result_gets_the_view_of_the_renderer_that_claims_its_evaluator() -> None:
     registry.register_evaluator("judge", evaluators=("Judge",), render=_render_result)
     result = {"value": 0.5, "reason": None, "evaluator": {"name": "Judge"}}
-    view = registry.render_evaluator_result(result, evaluator="Judge")
-    assert view == View(summary="Judge: 0.5", renderer="judge")
-    assert registry.render_evaluator_result(result, evaluator="Other") is None
+    assert _view_of(result, evaluator="Judge") == View(
+        summary="Judge: 0.5 for out", renderer="judge"
+    )
+    assert _view_of(result, evaluator="Other") is None
+
+
+@pytest.mark.usefixtures("evaluator_registry")
+def test_the_attempt_is_read_only_for_an_evaluator_with_a_renderer() -> None:
+    def never() -> Any:
+        raise AssertionError("no renderer claims the evaluator")
+
+    assert (
+        registry.render_evaluator_result({}, evaluator="Judge", attempt=never) is None
+    )
 
 
 @pytest.mark.usefixtures("evaluator_registry")
 def test_an_evaluator_renderer_that_raises_gives_no_view() -> None:
-    def broken(result: Any) -> View:
+    def broken(result: Any, *, attempt: Any) -> View:
         raise RuntimeError("no")
 
     registry.register_evaluator("judge", evaluators=("Judge",), render=broken)
-    assert registry.render_evaluator_result({}, evaluator="Judge") is None
+    assert _view_of({}, evaluator="Judge") is None
 
 
 @pytest.mark.usefixtures("evaluator_registry")

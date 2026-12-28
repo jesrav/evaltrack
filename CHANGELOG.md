@@ -39,7 +39,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   [Stored outputs › Files](https://evaltrack.jesravnbol.dk/latest/outputs/#files).
 - Experimental: the `image` and `file` blocks, which show a file of the run in a custom view.
 - Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
-  the evaluators it names. The view is stored on the result and shown in its card.
+  the evaluators it names. The renderer gets the result and the attempt it judges. The view is
+  stored on the result and shown in its card.
+- `evaltrack.translators.pydantic_evals.add_result_details`, which lets a pydantic-evals evaluator
+  give a result structured details. pydantic-evals itself keeps only the value and the reason.
 - `evaltrack report --embed-files`, which embeds every stored file of the run in the page.
 - `FAILING_OUTCOMES` and `dump_run_json` are exported from the package root, for code that reads a
   run, such as an exporter.
