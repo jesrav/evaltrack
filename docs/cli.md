@@ -49,9 +49,29 @@ against them.
 Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The
 same data is available in Python. See [Reading runs from Python].
 
-**Exit codes:** `0` when the run was exported. `1` when the named repository does not hold the run,
-and the error names that repository. `2` when no repository is named. Only `report` shares
-[`1`](#exit-codes), so a script can act on the missing run alone.
+With `--to <exporter>`, the command copies the run to another platform and prints one line with the
+result. This is experimental. The run comes from a repository by its id or by `--ref`, or from a run
+file with `--run-file`.
+
+`--to` takes the name of an exporter. evaltrack does not ship any exporters. An exporter is a
+plugin, a package you install beside evaltrack. [Writing an exporter](./exporters.md) covers making
+your own.
+
+The exporter's settings come from its table in `pyproject.toml`,
+`[tool.evaltrack.export.<exporter>]`. `--set KEY=VALUE` sets one for this call and wins over the
+table. Each exporter decides which settings it takes.
+
+```bash
+evaltrack export --to myplatform --run-file run.json --set project=evals
+```
+
+**Exit codes:**
+
+| Code | When                                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The run was printed or exported, or the platform already holds it.                                                                                      |
+| `1`  | The repository does not hold the run. With `--to`: the platform refused the run, or the exporter failed with an error of its own (a bug in the plugin). |
+| `2`  | No repository is named, the flags or the exporter's settings are invalid, or no installed exporter has the name.                                        |
 
 ## evaltrack report
 
@@ -72,9 +92,13 @@ The page holds the inputs and outputs that the run recorded. Share it with the s
 A value over 16 KB is left out, so a report of a large run stays small. Pass `--full` to embed every
 value whole.
 
-**Exit codes:** `0` when the report was written. `1` when the repository does not hold the run or
-the ref. Nothing is written then. `2` when no repository is named, or when the run file is missing
-or does not parse.
+**Exit codes:**
+
+| Code | When                                                                  |
+| ---- | --------------------------------------------------------------------- |
+| `0`  | The report was written.                                               |
+| `1`  | The repository does not hold the run or the ref. Nothing is written.  |
+| `2`  | No repository is named, or the run file is missing or does not parse. |
 
 ## evaltrack ui
 
@@ -89,7 +113,7 @@ server's own code rather than the codes below.
 ## Exit codes
 
 The four codes mean the same thing for every command. Where a command has more to say about one, it
-carries an **Exit codes** note.
+carries an **Exit codes** table.
 
 | Code | Meaning                                                                |
 | ---- | ---------------------------------------------------------------------- |
@@ -98,9 +122,11 @@ carries an **Exit codes** note.
 | `2`  | You or the environment has something to fix, and the message says what |
 | `70` | A bug in evaltrack, printed with its traceback                         |
 
-Only [`export`](#evaltrack-export) and [`report`](#evaltrack-report) exit `1` today, for a run or
-ref the repository does not hold. Please [report a `70`](https://github.com/jesrav/evaltrack/issues)
-with the traceback.
+Only [`export`](#evaltrack-export) and [`report`](#evaltrack-report) exit `1` today. Each command's
+**Exit codes** table says when.
+
+A `70` is a bug in evaltrack. Please [report it](https://github.com/jesrav/evaltrack/issues) with
+the traceback.
 
 ---
 
