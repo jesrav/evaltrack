@@ -12,13 +12,13 @@ from evaltrack.core.run_record import (
     RUN_SCHEMA_VERSION,
     RunRecord,
 )
+from evaltrack.readback.mainline import NoRemote
 from evaltrack.report.page import (
     ReportData,
     collect_report_data,
     render_report,
 )
 from evaltrack.repositories import RunRepository
-from evaltrack.views.mainline import NoRemote
 
 from ..factories import make_attempt, make_round
 from ..fakes import MemoryStore, RaisingStore

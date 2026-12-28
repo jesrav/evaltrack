@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from evaltrack.core.errors import BaselineRefProtectedError, RefNotFoundError
 from evaltrack.core.refs import ReflogEntry
+from evaltrack.readback.refs import iter_ref_tips
 from evaltrack.repositories import (
     RefDeletion,
     RunRepository,
@@ -18,7 +19,6 @@ from evaltrack.ui.models import RefListing, ReflogListing
 from evaltrack.ui.routes import MAX_PAGE
 from evaltrack.ui.run_cache import RunCache
 from evaltrack.ui.security import reject_cross_origin_write
-from evaltrack.views.refs import iter_ref_tips
 
 
 class _SummaryCache:

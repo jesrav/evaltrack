@@ -18,7 +18,7 @@ layers =
     cli | pytest_plugin
     ui
     report
-    views
+    readback
     marked_test
     history | repositories | translators | exporters | context | converters | failure
     config | core
@@ -40,7 +40,7 @@ source_modules =
 forbidden_modules =
     evaltrack.ui
     evaltrack.report
-    evaltrack.views
+    evaltrack.readback
     evaltrack.history
     evaltrack.exporters
 
@@ -73,7 +73,7 @@ source_modules =
     evaltrack.cli
     evaltrack.pytest_plugin
     evaltrack.report
-    evaltrack.views
+    evaltrack.readback
     evaltrack.marked_test
     evaltrack.history
     evaltrack.repositories

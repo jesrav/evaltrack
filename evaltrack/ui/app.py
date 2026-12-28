@@ -22,6 +22,7 @@ from evaltrack.core.errors import (
     RepositoryUnavailableError,
     UnsupportedSchemaError,
 )
+from evaltrack.readback.mainline import NoRemote
 from evaltrack.repositories import RunRepository
 from evaltrack.ui.models import MountedRepository, ProjectConfig, RepositoryInfo
 from evaltrack.ui.routes import static as static_routes
@@ -35,7 +36,6 @@ from evaltrack.ui.security import (
     LOOPBACK_ALLOWED_HOSTS,
     SECURITY_HEADERS,
 )
-from evaltrack.views.mainline import NoRemote
 
 
 def _handle_storage_unavailable(

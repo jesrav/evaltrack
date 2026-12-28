@@ -12,8 +12,8 @@ from evaltrack.core.run_record import RunRecord
 from evaltrack.history.reliability import report_all_case_reliability_over
 from evaltrack.history.score_history import report_all_score_history_over
 from evaltrack.history.segments import DEFAULT_WINDOW, HistoryRun
+from evaltrack.readback.models import MainlineEntry, RunHistory
 from evaltrack.repositories import RunRepository
-from evaltrack.views.models import MainlineEntry, RunHistory
 
 _logger = logging.getLogger(__name__)
 

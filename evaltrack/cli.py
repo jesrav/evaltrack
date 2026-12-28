@@ -44,6 +44,8 @@ from evaltrack.exporters import (
     RunSource,
     load_exporter,
 )
+from evaltrack.readback.mainline import NoRemote
+from evaltrack.readback.run_view import INLINE_VALUE_BYTES
 from evaltrack.report.page import collect_report_data, render_report
 from evaltrack.repositories import (
     RunRepository,
@@ -51,8 +53,6 @@ from evaltrack.repositories import (
     open_repository,
     promote,
 )
-from evaltrack.views.mainline import NoRemote
-from evaltrack.views.run_view import INLINE_VALUE_BYTES
 
 # The dashboard is unauthenticated, so it binds loopback only.
 _UI_HOST = "127.0.0.1"
