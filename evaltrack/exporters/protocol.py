@@ -67,8 +67,9 @@ class Exporter(Protocol):
     """Copies one stored run to a platform."""
 
     def export(self, run: RunRecord, *, source: RunSource) -> ExportResult:
-        """Write `run` to the platform, unless the platform already holds a copy
-        with the run's id.
+        """Write `run` to the platform, unless the platform already holds a
+        complete copy with the run's id. A copy that a failed export left half
+        written is not complete.
 
         Raises:
             ExportError: when the platform refuses a write.

@@ -20,68 +20,23 @@ A plugin has three parts:
 3. An entry point in the group `evaltrack.exporters`, which names the factory. Its name is what a
    user gives to `--to`.
 
-In the example below, `myplatform_sdk` and the calls are made up. You should replace the pseudo code
-with your platform's SDK.
+The example below writes each run as a JSON file into a folder, so it does not need a platform and
+you can run it as it is. A real exporter would call the platform's SDK in the same places. The two
+files are the package in
+[`examples/exporter`](https://github.com/jesrav/evaltrack/tree/main/examples/exporter).
 
-```toml
-# pyproject.toml of the plugin package
-[project]
-name = "evaltrack-myplatform"
-dependencies = ["evaltrack", "myplatform-sdk"]
-
-[project.entry-points."evaltrack.exporters"]
-myplatform = "evaltrack_myplatform:create"
+```toml title="pyproject.toml"
+--8<-- "examples/exporter/pyproject.toml"
 ```
 
-```python
-# evaltrack_myplatform/__init__.py
-from collections.abc import Mapping
-
-import myplatform_sdk
-
-from evaltrack import RunRecord
-from evaltrack.exporters import (
-    ExportError,
-    ExportResult,
-    ExportSettingsError,
-    RunSource,
-)
-
-
-class MyPlatformExporter:
-    def __init__(self, project: str) -> None:
-        self._project = project
-
-    def export(self, run: RunRecord, source: RunSource) -> ExportResult:
-        try:
-            client = myplatform_sdk.Client()  # reads its key from the environment
-            if client.find(self._project, run.id) is not None:
-                return ExportResult(platform_run_id=run.id, created=False)
-            for nodeid, test in run.tests.items():
-                for case_id, case in test.cases.items():
-                    for attempt in case.attempts:
-                        client.write(self._project, run.id, nodeid, case_id, attempt)
-            if source.ref is not None:
-                client.tag(self._project, run.id, "ref", source.ref)
-        except myplatform_sdk.Error as exc:
-            raise ExportError(f"myplatform export failed: {exc}") from None
-        return ExportResult(platform_run_id=run.id, created=True)
-
-
-def create(settings: Mapping[str, str]) -> MyPlatformExporter:
-    # evaltrack passes the settings unchecked, so the factory should validate them.
-    unknown = sorted(set(settings) - {"project"})
-    if unknown:
-        raise ExportSettingsError(f"unknown setting {', '.join(unknown)}")
-    if not settings.get("project"):
-        raise ExportSettingsError("the setting project is missing")
-    return MyPlatformExporter(settings["project"])
+```python title="evaltrack_folder/__init__.py"
+--8<-- "examples/exporter/evaltrack_folder/__init__.py"
 ```
 
 With the package installed, you can run:
 
 ```bash
-evaltrack export --to myplatform --run-file run.json --set project=evals
+evaltrack export --to folder --run-file run.json --set directory=./exported
 ```
 
 ## The exporter
@@ -89,8 +44,10 @@ evaltrack export --to myplatform --run-file run.json --set project=evals
 `export` gets the run and a `RunSource`, which contains the ref that named the run and that ref's PR
 number. Each can be `None`.
 
-- If the platform already has the exported run, don't write anything and return `created=False`. An
-  export is then safe to repeat.
+- If the platform already has a complete copy of the run, don't write anything and return
+  `created=False`. An export is then safe to repeat.
+- A copy from an export that failed half way is not complete. Finish or replace it on the next
+  export. If you skip it, every retry skips the run and the copy stays partial.
 - Raise `ExportError` when the operation is refused by the platform. The command prints the message
   and exits `1`.
 - Wrap what the platform's SDK raises in `ExportError`. The command reports any other exception as a
