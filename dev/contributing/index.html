@@ -1119,6 +1119,10 @@ write access to the repository and approval on that environment.</p>
 (<code>0.2</code> for <code>0.2.x</code>) and moves <code>latest</code> to it. <code>dev</code> is deployed from <code>main</code> on every push. Both go
 to the <code>gh-pages</code> branch through <a href="https://github.com/squidfunk/mike">mike</a>. The branch, the Pages settings and the DNS record were set
 up once by hand.</p>
+<p>A pre-release, such as <code>0.7.0a1</code>, goes the same way with two differences. Leave the changelog's
+<code>[Unreleased]</code> heading as it is, and tick "Set as a pre-release" on the GitHub release. The workflow
+then publishes to PyPI and deploys no docs, so <code>latest</code> stays on the last full release. The <code>dev</code>
+docs describe a pre-release.</p>
 
 
 
