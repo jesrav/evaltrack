@@ -107,8 +107,15 @@ _SURROGATE = "response\ud800"
 
 
 def _make_fingerprint(data: bytes) -> dict[str, Any]:
-    """The stored form of a binary value: content hash and size, not content."""
-    return {"$binary": {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}
+    """The stored form of a binary value: content hash and size, not content.
+    The type is there when the first bytes show it."""
+    inner: dict[str, Any] = {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "size": len(data),
+    }
+    if data.startswith(b"\x89PNG"):
+        inner["media_type"] = "image/png"
+    return {"$binary": inner}
 
 
 def _make_run_with_case(case: CaseRecord) -> RunRecord:

@@ -53,6 +53,11 @@ from evaltrack.repositories import (
     open_repository,
     promote,
 )
+from evaltrack.repositories.files import (
+    copy_run_files,
+    files_directory_of,
+    read_files_from_directory,
+)
 
 # The dashboard is unauthenticated, so it binds loopback only.
 _UI_HOST = "127.0.0.1"
@@ -361,6 +366,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "stays small.",
     )
     report.add_argument(
+        "--embed-files",
+        dest="embed_files",
+        action="store_true",
+        default=False,
+        help="Embed every stored file of the run in the page. Without it, the "
+        "page embeds only images up to 256 KB, and shows any other file by "
+        "its name and size.",
+    )
+    report.add_argument(
         "--output",
         default=DEFAULT_REPORT_PATH,
         help=f"The file to write, or - for stdout (default {DEFAULT_REPORT_PATH}).",
@@ -542,7 +556,22 @@ def _cmd_push(args: argparse.Namespace) -> int:
     if args.ref is not None:
         # Before the save, so an invalid name cannot leave an orphan run behind.
         target.repository.validate_ref_name(args.ref)
+    # The files first, so a pushed run never names a file that is not there.
+    files = copy_run_files(
+        run,
+        read=read_files_from_directory(files_directory_of(args.run_file)),
+        destination=target.repository,
+    )
     target.repository.save_run(run)
+    if files.copied:
+        print(f"pushed {len(files.copied)} file(s) of the run")
+    if files.missing:
+        print(
+            f"warning: {len(files.missing)} file(s) of the run are not in "
+            f"{files_directory_of(args.run_file)}, so the run shows them by "
+            "their fingerprint",
+            file=sys.stderr,
+        )
 
     if args.ref is not None:
         target.repository.move_ref(
@@ -836,6 +865,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         subject = _read_run_file(args.run_file)
         config = load_config()
         target = None
+        read_file = read_files_from_directory(files_directory_of(args.run_file))
     else:
         config = load_config()
         target = _open_target_repository(args, config=config)
@@ -845,6 +875,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             # A missing run is a defined outcome, so the exit code is 1.
             print(f"report: {exc}", file=sys.stderr)
             return 1
+        read_file = target.repository.load_file
     data = collect_report_data(
         None if target is None else target.repository,
         subject,
@@ -859,7 +890,12 @@ def _cmd_report(args: argparse.Namespace) -> int:
             f"mainline: {data.mainline_error}",
             file=sys.stderr,
         )
-    html = render_report(data, inline_limit=None if args.full else INLINE_VALUE_BYTES)
+    html = render_report(
+        data,
+        inline_limit=None if args.full else INLINE_VALUE_BYTES,
+        read_file=read_file,
+        embed_all_files=args.embed_files,
+    )
     if args.output == "-":
         sys.stdout.write(html)
         return 0

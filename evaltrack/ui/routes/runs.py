@@ -120,15 +120,16 @@ def build_runs_router(
         """The run as a standalone single-file report.
         `via_ref` is the ref the dashboard reached the run by, which
         titles the page."""
+        repo = resolve(slug)
         data = collect_report_data(
-            resolve(slug),
+            repo,
             load_run_or_404(slug, run_id),
             via_ref=via_ref,
             remote=remote,
             pr_url_template=pr_url_template,
         )
         try:
-            html = render_report(data)
+            html = render_report(data, read_file=repo.load_file)
         except (FileNotFoundError, ValueError) as exc:
             # An editable install before `just frontend_build`, not a fault
             # of the request.

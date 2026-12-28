@@ -51,6 +51,9 @@ class EvaltrackConfig(BaseModel):
         remote: The shared repository, a directory path or a repository URL.
             A relative path resolves as for `local`.
         pr_url_template: Link target for a PR ref, with a `{pr}` placeholder.
+        store_files: Whether a run keeps the content of the files in its
+            values, such as an image in the inputs. False keeps a fingerprint
+            only, so no file leaves the test session.
         export: The settings of each exporter plugin, by the name given to
             `evaltrack export --to`. A plugin decides which keys it takes, so
             an unknown key is the plugin's to refuse, not this table's.
@@ -61,6 +64,7 @@ class EvaltrackConfig(BaseModel):
     local: str | None = None
     remote: str | None = None
     pr_url_template: PrUrlTemplate | None = None
+    store_files: bool = True
     export: dict[str, dict[str, str]] = {}
 
     @model_validator(mode="before")

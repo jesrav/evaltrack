@@ -28,6 +28,9 @@ export interface ReportData {
   pr_url_template: string | null;
   generated_at: string;
   generated_by: string;
+  /** The content of the files the page holds, as `data:` URLs by hash.
+   *  Absent in a report from before files were stored. */
+  files?: Record<string, string>;
 }
 
 /** A page whose data is not the embedded report it claims to be. The message

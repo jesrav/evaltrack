@@ -10,6 +10,8 @@ The block format is experimental and can change between releases.
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final, Literal, get_args
 
+from evaltrack.core.files import BINARY_KEY, File, read_fingerprint
+
 Block = dict[str, Any]
 """One block of a view: a `type` and the fields of that type."""
 
@@ -78,6 +80,86 @@ def chat(messages: Iterable[Mapping[str, Any]]) -> Block:
         role = _require_str(message["role"], what="a chat role")
         kept.append({"role": role, "content": message["content"]})
     return {"type": "chat", "messages": kept}
+
+
+FileSource = bytes | bytearray | File | Mapping[str, Any]
+"""What an `image` or a `file` block shows: the content, a `File`, or a file
+as a renderer finds it in a stored value, which is its fingerprint."""
+
+
+def image(
+    source: FileSource, *, alt: str | None = None, media_type: str | None = None
+) -> Block:
+    """An image. A page shows a PNG, a JPEG, a GIF or a WebP whose content is
+    stored, and any other as a file.
+
+    Args:
+        source: The content, a `File`, or the stored file that the renderer
+            found in the value.
+        alt: The text that describes the image, and stands in for it where it
+            is not shown.
+        media_type: For example "image/png". Needed only when neither the
+            source nor its first bytes say it.
+
+    Raises:
+        TypeError: when `source` is none of the three.
+    """
+    block: Block = {
+        "type": "image",
+        "file": _build_file(source, name=None, media_type=media_type),
+    }
+    if alt is not None:
+        block["alt"] = _require_str(alt, what="an image's alt text")
+    return block
+
+
+def file(
+    source: FileSource, *, name: str | None = None, media_type: str | None = None
+) -> Block:
+    """A file to download, shown by its name, type and size.
+
+    Args:
+        source: The content, a `File`, or the stored file that the renderer
+            found in the value.
+        name: The name to show and to download the file under.
+        media_type: For example "application/pdf".
+
+    Raises:
+        TypeError: when `source` is none of the three.
+    """
+    return {
+        "type": "file",
+        "file": _build_file(source, name=name, media_type=media_type),
+    }
+
+
+def _build_file(source: FileSource, *, name: str | None, media_type: str | None) -> Any:
+    """The block's file: a `File` for content, which is fingerprinted when the
+    view is stored, or the fingerprint a stored value already holds."""
+    if isinstance(source, (bytes, bytearray)):
+        # A `File`, so that bytes that happen to decode as text stay a file.
+        return File(source, name=name, media_type=media_type)
+    if isinstance(source, File):
+        if name is None and media_type is None:
+            return source
+        return File(
+            source.data,
+            name=name or source.name,
+            media_type=media_type or source.media_type,
+        )
+    inner = read_fingerprint(dict(source)) if isinstance(source, Mapping) else None  # pyright: ignore[reportUnnecessaryIsInstance]
+    if inner is None:
+        raise TypeError(
+            "the source of an image or a file block is bytes, an "
+            "evaltrack.File, or a stored file as the renderer got it, not "
+            f"{type(source).__qualname__}"
+        )
+    named = {
+        key: value
+        for key, value in (("name", name), ("media_type", media_type))
+        if value is not None
+    }
+    return {BINARY_KEY: {**inner, **named}}
 
 
 def badge(text: str, *, tone: Tone = "neutral") -> Block:

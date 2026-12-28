@@ -128,6 +128,60 @@ def register(
     )
 
 
+_evaluator_registry: dict[str, tuple[tuple[str, ...], Renderer]] = {}
+
+
+def register_evaluator(
+    name: str, *, evaluators: tuple[str, ...], render: Renderer
+) -> None:
+    """Register a renderer for the results of the given evaluators. A later
+    `register_evaluator` under the same name replaces the earlier one.
+
+    Args:
+        name: The registry key. It is stored on each view the renderer makes.
+        evaluators: The names of the evaluators whose results to render, as
+            the run stores them in `evaluator.name`. For pydantic-evals that is
+            the name of the evaluator's class.
+        render: Takes one result as the run stores it, a dict with `value`,
+            `reason`, `evaluator` and `details`, and returns its `View`. It
+            fails like a renderer of a value: the result gets no view, and a
+            warning is logged.
+
+    Raises:
+        ValueError: when `evaluators` is empty, or when another name already
+            claims one of them.
+    """
+    if not evaluators:
+        raise ValueError(
+            f"the {name!r} renderer names no evaluators, so no result can "
+            'match it. Give it a tuple of evaluator names, for example ("LLMJudge",).'
+        )
+    for other, (claimed, _) in _evaluator_registry.items():
+        if other == name:
+            continue
+        clash = sorted(set(evaluators) & set(claimed))
+        if clash:
+            raise ValueError(
+                f"the {name!r} renderer claims the evaluator {clash[0]}, which "
+                f"the {other!r} renderer already claims. To replace {other!r}, "
+                "register under that name."
+            )
+    _evaluator_registry[name] = (evaluators, render)
+
+
+def render_evaluator_result(result: Any, *, evaluator: str) -> View | None:
+    """The view the renderer registered for `evaluator` gives `result`, one
+    result as a run stores it. None when no renderer claims the evaluator, or
+    when it failed."""
+    for name, (claimed, render) in _evaluator_registry.items():
+        if evaluator in claimed:
+            view = render_view(
+                result, render=render, described=f"the {name!r} renderer"
+            )
+            return None if view is None else view.model_copy(update={"renderer": name})
+    return None
+
+
 def find_registered_renderers(values: Mapping[str, Any]) -> dict[str, str]:
     """The name of the renderer registered for each field's type, keyed by field.
     `values` holds the fields as the test produced them, before conversion. The

@@ -1,6 +1,7 @@
 """A single-file HTML report of a recorded run. The run is embedded in the page,
 so it opens anywhere with no server and no network."""
 
+import base64
 import importlib.metadata
 import logging
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from evaltrack.config import PrUrlTemplate
 from evaltrack.core.errors import CorruptRecordError, RepositoryUnavailableError
+from evaltrack.core.files import INLINE_IMAGE_TYPES, iter_fingerprints, sniff_media_type
 from evaltrack.core.refs import BASELINE_REF, Ref
 from evaltrack.core.run_record import RunRecord, dump_plain, dump_plain_json
 from evaltrack.readback.mainline import (
@@ -24,6 +26,7 @@ from evaltrack.readback.models import MainlineEntry, RunHistory
 from evaltrack.readback.refs import refs_pointing_at
 from evaltrack.readback.run_view import INLINE_VALUE_BYTES, build_run_view
 from evaltrack.repositories import RunRepository
+from evaltrack.repositories.files import FileReader
 
 _logger = logging.getLogger(__name__)
 
@@ -34,6 +37,9 @@ TEMPLATE_PATH = Path(__file__).parent / "static" / "report.html"
 # puts its JSON between these two tags, and the page reads the element by id.
 _SLOT_OPEN = '<script type="application/json" id="evaltrack-data">'
 _SLOT_CLOSE = "</script>"
+
+EMBEDDED_IMAGE_BYTES: int = 256 * 1024
+"""The largest image a report embeds unless it is asked for every file."""
 
 
 class ReportData(BaseModel):
@@ -168,7 +174,40 @@ def _load_template(path: Path) -> tuple[str, str]:
     return head, tail
 
 
-def _dump_report_json(data: ReportData, *, inline_limit: int | None) -> str:
+def _embed_files(
+    runs: Any, *, read_file: FileReader, embed_all: bool
+) -> dict[str, str]:
+    """The files of `runs` that the page holds, as `data:` URLs by hash. An image
+    a page shows is embedded when it is small, and every stored file when
+    `embed_all`. The type is the one the content shows, never the one a run
+    claims, so that no file is embedded as a page."""
+    embedded: dict[str, str] = {}
+    for inner in iter_fingerprints(runs):
+        sha256 = inner["sha256"]
+        if sha256 in embedded or inner.get("stored") is not True:
+            continue
+        if not embed_all and inner["size"] > EMBEDDED_IMAGE_BYTES:
+            continue
+        content = read_file(sha256)
+        if content is None:
+            continue
+        media_type = sniff_media_type(content)
+        if media_type not in INLINE_IMAGE_TYPES:
+            if not embed_all:
+                continue
+            media_type = "application/octet-stream"
+        encoded = base64.b64encode(content).decode("ascii")
+        embedded[sha256] = f"data:{media_type};base64,{encoded}"
+    return embedded
+
+
+def _dump_report_json(
+    data: ReportData,
+    *,
+    inline_limit: int | None,
+    read_file: FileReader | None,
+    embed_all_files: bool,
+) -> str:
     """The report as compact JSON. Each run is embedded as its run view. A value over
     `inline_limit` bytes is replaced by its preview and size, so the report of a large
     run stays small."""
@@ -181,8 +220,15 @@ def _dump_report_json(data: ReportData, *, inline_limit: int | None) -> str:
             else None
         ),
     }
+    # Read from the views, so a file inside a value the page leaves out is
+    # left out with it.
+    files = (
+        _embed_files(runs, read_file=read_file, embed_all=embed_all_files)
+        if read_file is not None
+        else {}
+    )
     rest = dump_plain(data, exclude=set(runs))
-    return dump_plain_json(runs | rest).decode()
+    return dump_plain_json(runs | rest | {"files": files}).decode()
 
 
 def render_report(
@@ -190,10 +236,16 @@ def render_report(
     *,
     inline_limit: int | None = INLINE_VALUE_BYTES,
     template_path: Path | None = None,
+    read_file: FileReader | None = None,
+    embed_all_files: bool = False,
 ) -> str:
     """The report page for `data`, as one self-contained HTML document. A value over
     `inline_limit` bytes is left out. None embeds every value whole. `template_path`
     is the built page the data goes into, the shipped one when None.
+
+    `read_file` gives the content of the files the runs hold. With it, the page
+    embeds each stored image up to `EMBEDDED_IMAGE_BYTES`, and every stored file
+    when `embed_all_files`. Without it, the page shows a file by its fingerprint.
 
     Raises:
         FileNotFoundError: when the page template is not built.
@@ -201,5 +253,12 @@ def render_report(
             that this version writes into.
     """
     head, tail = _load_template(template_path or TEMPLATE_PATH)
-    payload = escape_json_for_html(_dump_report_json(data, inline_limit=inline_limit))
+    payload = escape_json_for_html(
+        _dump_report_json(
+            data,
+            inline_limit=inline_limit,
+            read_file=read_file,
+            embed_all_files=embed_all_files,
+        )
+    )
     return f"{head}{_SLOT_OPEN}{payload}{_SLOT_CLOSE}{tail}"

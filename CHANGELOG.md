@@ -29,8 +29,25 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - A converter can return `evaltrack.converters.Converted` to store part of an output in the details
   of the attempt, apart from the output. The dashboard gets large details only when a pane needs
   them, as it does a large output.
+- Experimental: a run keeps the content of the files in its values. `bytes` that are not text, and
+  the new `evaltrack.File`, are stored once for each different file, apart from the run, and the run
+  names each by its SHA-256. The dashboard and the report show a stored image, and offer any other
+  file as a download. **A stored file is as confidential as the run, and it goes where the run goes,
+  `evaltrack push` and a report included.** Set `store_files = false` under `[tool.evaltrack]` to
+  keep the fingerprint only, as before. A file larger than 1 MB is never stored. With
+  `--evaltrack-run-file`, the files are written beside the run file, in `<run file>.files`. See
+  [Stored outputs › Files](https://evaltrack.jesravnbol.dk/latest/outputs/#files).
+- Experimental: the `image` and `file` blocks, which show a file of the run in a custom view.
+- Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
+  the evaluators it names. The view is stored on the result and shown in its card.
+- `evaltrack report --embed-files`, which embeds every stored file of the run in the page.
 - `FAILING_OUTCOMES` and `dump_run_json` are exported from the package root, for code that reads a
   run, such as an exporter.
+
+### Changed
+
+- The fingerprint of a binary value can now carry `media_type`, `name` and `stored` beside `sha256`
+  and `size`.
 
 ## [0.6.0] - 2026-12-03
 

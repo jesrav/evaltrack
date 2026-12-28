@@ -8,6 +8,7 @@
 // that reason: what cannot be read becomes an `unknown` block, which the pane
 // shows as data, and never an error.
 
+import { readBinaryEnvelope, type BinaryEnvelope } from "./binaryEnvelope";
 import { readDeferredEnvelope } from "./deferred";
 
 export type ViewField =
@@ -41,6 +42,8 @@ export type Block =
   | { type: "badge"; text: string; tone: BadgeTone }
   | { type: "section"; title: string; blocks: Block[]; collapsed: boolean }
   | { type: "steps"; steps: Step[] }
+  | { type: "image"; file: BinaryEnvelope; alt: string | null }
+  | { type: "file"; file: BinaryEnvelope }
   /** A block this page cannot draw. `name` is the type it claimed. */
   | { type: "unknown"; name: string | null; raw: unknown };
 
@@ -87,6 +90,19 @@ function readKnownBlock(
                 : "neutral",
           }
         : null;
+    case "image": {
+      const file = readBinaryEnvelope(raw.file);
+      if (!file) return null;
+      return {
+        type: "image",
+        file,
+        alt: typeof raw.alt === "string" ? raw.alt : null,
+      };
+    }
+    case "file": {
+      const file = readBinaryEnvelope(raw.file);
+      return file ? { type: "file", file } : null;
+    }
     case "key_value": {
       if (!Array.isArray(raw.items)) return null;
       const items: { label: string; value: unknown }[] = [];

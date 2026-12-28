@@ -3042,6 +3042,61 @@ details summary {
   white-space: nowrap;
 }
 
+/* A stored file. The image keeps its shape and never grows past its box, so
+   a large screenshot cannot push a pane wide. */
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.file-download {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.file-image {
+  display: inline-flex;
+  flex-direction: column;
+  /* Without this, a small image is stretched to the width of its caption. */
+  align-items: flex-start;
+  gap: 4px;
+  margin: 2px 0;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.file-image img {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+}
+
+.file-image.inline img {
+  max-height: 180px;
+}
+
+.file-image.block img {
+  max-height: 480px;
+}
+
+.file-image figcaption {
+  font-family: var(--code);
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.outcome-view {
+  padding-bottom: 4px;
+}
+
 /* Braces shown when a node is expanded, so it reads as ordinary JSON. The
    opening brace sits inline after the key/caret; the closing brace is its own
    line, aligned under the key. */

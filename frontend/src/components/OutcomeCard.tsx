@@ -7,6 +7,8 @@
 
 import { formatFallbackString } from "../extract";
 import { formatScore } from "../format";
+import { hasBlocks, readView } from "../views";
+import { BlockList } from "./BlockView";
 import { JsonView } from "./JsonView";
 import type { EvaluatorResult } from "../types";
 
@@ -22,6 +24,7 @@ const TYPED_KEYS = new Set([
   "bar",
   "runner_bar",
   "marker_bar",
+  "view",
 ]);
 
 /** The keys of a result that the card has no dedicated rendering for. */
@@ -38,6 +41,7 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
   const evaluator = blob.evaluator as EvaluatorResult["evaluator"];
   const details = blob.details as EvaluatorResult["details"];
   const extras = otherKeys(blob);
+  const view = readView(blob.view);
 
   return (
     <div className="outcome-card">
@@ -45,6 +49,14 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
         <span className="outcome-value-label">value</span>
         <OutcomeValue value={value} />
       </div>
+
+      {/* Above the plain fields, since a renderer shows what its author
+          wants read first. The fields stay below it, as the raw side. */}
+      {hasBlocks(view) && (
+        <div className="outcome-section outcome-view">
+          <BlockList blocks={view.blocks} />
+        </div>
+      )}
 
       <div className="outcome-section">
         <div className="outcome-section-label">reason</div>

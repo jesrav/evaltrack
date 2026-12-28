@@ -18,7 +18,6 @@ A `UserValue` of a type with a registered converter is stored as the converter
 returns it."""
 
 import dataclasses
-import hashlib
 from collections.abc import Iterable
 from typing import Annotated, Any
 
@@ -26,6 +25,7 @@ from pydantic import BaseModel, BeforeValidator, TypeAdapter
 from pydantic_core import from_json, to_json
 
 from evaltrack.core.converters import Converted, convert_user_value
+from evaltrack.core.files import File, fingerprint
 
 
 def degrade_undumpable(value: Any) -> Any:
@@ -34,12 +34,6 @@ def degrade_undumpable(value: Any) -> Any:
     Returns `value` itself when nothing inside it degrades, and never mutates it.
     """
     return _degrade(value, on_path=frozenset(), in_key=False)
-
-
-def _build_binary_fingerprint(value: bytes | bytearray) -> dict[str, Any]:
-    return {
-        "$binary": {"sha256": hashlib.sha256(value).hexdigest(), "size": len(value)}
-    }
 
 
 def _degrade(value: Any, *, on_path: frozenset[int], in_key: bool) -> Any:
@@ -51,6 +45,10 @@ def _degrade(value: Any, *, on_path: frozenset[int], in_key: bool) -> Any:
         return _degrade_str(value)
     if isinstance(value, (bytes, bytearray)):
         return _degrade_bytes(value, in_key=in_key)
+    if isinstance(value, File):
+        if in_key:
+            return repr(value)
+        return fingerprint(value.data, name=value.name, media_type=value.media_type)
     if id(value) in on_path:
         return _degrade_cycle(in_key=in_key)
     if isinstance(value, dict):
@@ -78,12 +76,16 @@ def _degrade_cycle(*, in_key: bool) -> Any:
     return "<cycle>" if in_key else {"$cycle": True}
 
 
-def _degrade_bytes(value: bytes | bytearray, *, in_key: bool) -> Any:
+def _degrade_bytes(
+    value: bytes | bytearray, *, in_key: bool, media_type: str | None = None
+) -> Any:
     """Keep bytes that decode as text. Fingerprint the rest, or repr under a key."""
     try:
         value.decode()
     except UnicodeDecodeError:
-        return repr(value) if in_key else _build_binary_fingerprint(value)
+        if in_key:
+            return repr(value)
+        return fingerprint(value, media_type=media_type)
     return value
 
 
@@ -127,8 +129,17 @@ def _degrade_attrs(
     on_path = on_path | {id(value)}
     out: dict[str, Any] = {}
     changed = dropped
+    attrs = list(attrs)
+    # An object that holds bytes often names their type beside them, as the
+    # binary content of an agent framework does.
+    media_type = next(
+        (v for n, v in attrs if n == "media_type" and isinstance(v, str)), None
+    )
     for name, old in attrs:
-        new = _degrade(old, on_path=on_path, in_key=in_key)
+        if isinstance(old, (bytes, bytearray)):
+            new = _degrade_bytes(old, in_key=in_key, media_type=media_type)
+        else:
+            new = _degrade(old, on_path=on_path, in_key=in_key)
         changed = changed or new is not old
         out[name] = new
     if not changed:

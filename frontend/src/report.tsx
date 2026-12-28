@@ -6,6 +6,7 @@ import { RunDetail } from "./components/RunDetail";
 import { RunDiff } from "./components/RunDiff";
 import { ThemeToggle, initTheme } from "./components/ThemeToggle";
 import { collectDeferred, deferredBytes } from "./deferred";
+import { FileUrlContext, resolveFromEmbedded } from "./files";
 import { formatBytes, formatPlural } from "./format";
 import {
   ReportDataError,
@@ -179,7 +180,11 @@ let page: ReactElement;
 try {
   const data = readEmbeddedReport(document);
   document.title = `evaltrack report · ${data.via_ref ?? data.run.id}`;
-  page = <Report data={data} />;
+  page = (
+    <FileUrlContext.Provider value={resolveFromEmbedded(data.files)}>
+      <Report data={data} />
+    </FileUrlContext.Provider>
+  );
 } catch (e) {
   if (!(e instanceof ReportDataError)) throw e;
   page = <ReportUnreadable message={e.message} />;

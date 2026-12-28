@@ -243,3 +243,52 @@ def test_render_details_renders_the_details_of_an_attempt_with_that_output() -> 
 def test_register_refuses_a_renderer_that_renders_nothing() -> None:
     with pytest.raises(ValueError, match="neither render= nor render_details="):
         evaltrack.views.register("ticket", native_types=(TICKET,))
+
+
+# --- renderers for the results of an evaluator ---
+
+
+@pytest.fixture
+def evaluator_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry, "_evaluator_registry", {})
+
+
+def _render_result(result: Any) -> View:
+    return View(summary=f"{result['evaluator']['name']}: {result['value']}")
+
+
+@pytest.mark.usefixtures("evaluator_registry")
+def test_a_result_gets_the_view_of_the_renderer_that_claims_its_evaluator() -> None:
+    registry.register_evaluator("judge", evaluators=("Judge",), render=_render_result)
+    result = {"value": 0.5, "reason": None, "evaluator": {"name": "Judge"}}
+    view = registry.render_evaluator_result(result, evaluator="Judge")
+    assert view == View(summary="Judge: 0.5", renderer="judge")
+    assert registry.render_evaluator_result(result, evaluator="Other") is None
+
+
+@pytest.mark.usefixtures("evaluator_registry")
+def test_an_evaluator_renderer_that_raises_gives_no_view() -> None:
+    def broken(result: Any) -> View:
+        raise RuntimeError("no")
+
+    registry.register_evaluator("judge", evaluators=("Judge",), render=broken)
+    assert registry.render_evaluator_result({}, evaluator="Judge") is None
+
+
+@pytest.mark.usefixtures("evaluator_registry")
+def test_two_renderers_cannot_claim_one_evaluator() -> None:
+    registry.register_evaluator("judge", evaluators=("Judge",), render=_render_result)
+    with pytest.raises(ValueError, match="already claims"):
+        registry.register_evaluator(
+            "other", evaluators=("Judge",), render=_render_result
+        )
+    # The same name replaces its own registration.
+    registry.register_evaluator(
+        "judge", evaluators=("Judge", "Grader"), render=_render_result
+    )
+
+
+@pytest.mark.usefixtures("evaluator_registry")
+def test_a_renderer_must_name_an_evaluator() -> None:
+    with pytest.raises(ValueError, match="names no evaluators"):
+        registry.register_evaluator("judge", evaluators=(), render=_render_result)

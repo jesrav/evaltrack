@@ -91,6 +91,10 @@ function sortKeys(_key: string, value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return value;
   }
+  // A file is its content. Its name, its type and whether a run stored it
+  // are not a change in the value.
+  const file = readBinaryEnvelope(value);
+  if (file) return { $binary: `${file.sha256}:${file.size}` };
   const obj = value as Record<string, unknown>;
   const sorted: Record<string, unknown> = {};
   for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];

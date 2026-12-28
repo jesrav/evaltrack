@@ -18,6 +18,7 @@ from evaltrack.core.eval_round import (
     RoundAttempt,
     RoundErrorRecord,
 )
+from evaltrack.core.files import File
 from evaltrack.core.refs import ReflogEntry
 from evaltrack.core.results import (
     EvaluatorInfo,
@@ -53,6 +54,7 @@ __all__ = [
     "EvaltrackError",
     "EvaluatorInfo",
     "EvaluatorResult",
+    "File",
     "InvalidIdentifierError",
     "MarkerSettings",
     "RecordedTest",

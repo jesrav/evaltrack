@@ -10,13 +10,10 @@
 // touches --pass/--fail (green/red), which are reserved for verdicts.
 
 import { useState } from "react";
-import {
-  readBinaryEnvelope,
-  formatBinaryLabel,
-  type BinaryEnvelope,
-} from "../binaryEnvelope";
+import { readBinaryEnvelope, type BinaryEnvelope } from "../binaryEnvelope";
 import { formatFallbackString, getPrimaryView } from "../extract";
 import { CopyButton } from "./CopyButton";
+import { FileView } from "./FileView";
 
 // ---- shared primitives ---------------------------------------------------
 
@@ -93,15 +90,10 @@ export function JsonKey({ name }: { name: string }) {
   return <span className="json-key">{name}</span>;
 }
 
-/** A recorded binary payload. The run stores a sha256+size fingerprint, not
- *  the content, so a chip naming what is known beats rendering the envelope
- *  as an object. Hover carries the full hash. */
+/** A recorded binary payload: the image when the page holds its content, and
+ *  otherwise a chip naming what is known of it. Hover carries the full hash. */
 export function BinaryChip({ env }: { env: BinaryEnvelope }) {
-  return (
-    <span className="json-binary" title={`sha256 ${env.sha256}`}>
-      {formatBinaryLabel(env)}
-    </span>
-  );
+  return <FileView env={env} />;
 }
 
 /** Collapse/expand control plus a one-line summary of what is hidden, e.g.

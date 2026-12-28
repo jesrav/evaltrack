@@ -5,7 +5,11 @@
 // stay reserved for verdicts.
 
 import { createContext, useContext, useMemo, useState } from "react";
-import { readBinaryEnvelope, formatBinaryLabel } from "../binaryEnvelope";
+import {
+  readBinaryEnvelope,
+  formatBinaryLabel,
+  sameBinaryContent,
+} from "../binaryEnvelope";
 import { formatFallbackString } from "../extract";
 import { formatScore } from "../format";
 import { TextDiff } from "./TextDiff";
@@ -29,6 +33,7 @@ function isLongString(v: unknown): v is string {
 
 /** Stable, order-insensitive equality used to classify keys as unchanged. */
 function deepEqual(a: unknown, b: unknown): boolean {
+  if (sameBinaryContent(a, b)) return true;
   if (a === b) return true;
   if (isContainer(a) && isContainer(b)) {
     if (Array.isArray(a) !== Array.isArray(b)) return false;

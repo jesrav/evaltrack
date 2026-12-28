@@ -8,10 +8,13 @@ the controller on the test's own reports. Only the controller saves, so a
 distributed session still makes one run.
 """
 
+import contextlib
 import dataclasses
 import inspect
 import os
+import shutil
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Generator, Sequence
 from difflib import get_close_matches
@@ -34,11 +37,13 @@ from pydantic_core import PydanticCustomError
 from evaltrack.config import load_config, resolve_local
 from evaltrack.context import detect
 from evaltrack.core.errors import RepositoryUnavailableError
+from evaltrack.core.files import MAX_STORED_FILE_BYTES, collect_files, iter_fingerprints
 from evaltrack.core.recorder import EvalRecorder, LargeOutput
 from evaltrack.core.run_context import RunContext
 from evaltrack.core.run_record import (
     MarkerSettings,
     RecordedTest,
+    RunRecord,
     dump_plain,
     dump_plain_json,
     dump_run_json,
@@ -46,6 +51,14 @@ from evaltrack.core.run_record import (
 from evaltrack.core.views import ViewField
 from evaltrack.marked_test import MarkedTest, bind_marked_test
 from evaltrack.repositories import open_repository
+from evaltrack.repositories.files import (
+    DirectorySink,
+    FilesCopied,
+    copy_run_files,
+    copy_run_files_to_directory,
+    files_directory_of,
+    read_files_from_directory,
+)
 
 # A test puts its own git runner and dirty check here, instead of running git.
 _git_runner_key: pytest.StashKey[Callable[[list[str]], str | None]] = pytest.StashKey()
@@ -72,6 +85,15 @@ class _SessionState:
     failed_run_id: str | None = None
     # Set on a worker, which cannot abort the session with a usage error.
     repository_problem: str | None = None
+    # Where the session keeps the content of files until the run is saved.
+    # None when the project stores no files.
+    file_spool: Path | None = None
+    # On the controller, removes the spool.
+    cleanup: contextlib.ExitStack = dataclasses.field(
+        default_factory=contextlib.ExitStack
+    )
+    files_saved: FilesCopied | None = None
+    oversize_files: int = 0
 
 
 _state_key: pytest.StashKey[_SessionState] = pytest.StashKey()
@@ -166,10 +188,32 @@ def pytest_configure(config: pytest.Config) -> None:
         repository_url=repository_url,
     )
     config.stash[_state_key] = state
+    if evaltrack_config.store_files:
+        _prepare_file_spool(config, state)
     if not _in_xdist_worker(config):
         config.pluginmanager.register(
-            _WorkerResults(recorder), "evaltrack-worker-results"
+            _WorkerResults(recorder, file_spool=state.file_spool),
+            "evaltrack-worker-results",
         )
+
+
+def _prepare_file_spool(config: pytest.Config, state: _SessionState) -> None:
+    """Choose the directory that keeps the content of files until the run is
+    saved. A pytest-xdist worker writes into the controller's directory, since
+    only the controller saves."""
+    if _in_xdist_worker(config):
+        workerinput: dict[str, Any] = getattr(config, "workerinput", {})
+        spool = workerinput.get(_FILE_SPOOL_KEY)
+        state.file_spool = None if spool is None else Path(spool)
+        return
+    state.file_spool = Path(tempfile.mkdtemp(prefix="evaltrack-files-"))
+    state.cleanup.callback(shutil.rmtree, state.file_spool, ignore_errors=True)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    state = config.stash.get(_state_key, None)
+    if state is not None:
+        state.cleanup.close()
 
 
 # --- the marker ---
@@ -386,7 +430,14 @@ def _evaltrack_context(  # pyright: ignore[reportUnusedFunction]
         renderers={field: render for field, render in kwargs.views.items()},
     )
 
-    with bind_marked_test(marked_test):
+    # Only inside a marked test, so that bytes any other code fingerprints in
+    # this process are not kept.
+    collecting = (
+        collect_files(DirectorySink(state.file_spool))
+        if state.file_spool is not None
+        else contextlib.nullcontext()
+    )
+    with bind_marked_test(marked_test), collecting:
         yield
 
 
@@ -490,6 +541,9 @@ _RECORDED_TEST_ATTR = "evaltrack_recorded_test"
 # xdist resets `dist` on a worker's config, so the controller passes it on.
 _DIST_EACH_KEY = "evaltrack_dist_each"
 
+# Where the controller tells a worker the directory to keep files in.
+_FILE_SPOOL_KEY = "evaltrack_file_spool"
+
 # Where a worker's output names its marked tests: the nodeid each is recorded
 # under, by the nodeid xdist reports it with.
 _MARKED_TESTS_KEY = "evaltrack_marked_tests"
@@ -562,8 +616,9 @@ class _WorkerResults:
     Registered on every session that is not itself a worker, and idle in one
     that distributes nothing."""
 
-    def __init__(self, recorder: EvalRecorder) -> None:
+    def __init__(self, recorder: EvalRecorder, *, file_spool: Path | None) -> None:
         self._recorder = recorder
+        self._file_spool = file_spool
         self._collected: Sequence[str] = ()
         # All three are keyed by the nodeid xdist reports a test with.
         # `_reported` holds the latest record of each test a report arrived
@@ -584,6 +639,8 @@ class _WorkerResults:
     @pytest.hookimpl(optionalhook=True)
     def pytest_configure_node(self, node: Any) -> None:
         node.workerinput[_DIST_EACH_KEY] = node.config.getoption("dist") == "each"
+        if self._file_spool is not None:
+            node.workerinput[_FILE_SPOOL_KEY] = str(self._file_spool)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_testnodedown(self, node: Any, error: object) -> None:
@@ -649,7 +706,7 @@ def _detect_run_context(config: pytest.Config) -> RunContext:
     )
 
 
-def _write_run_file(recorder: EvalRecorder, path: Path) -> None:
+def _write_run_file(run: RunRecord, path: Path) -> None:
     """Write to a uniquely named sibling file, then rename it. A crash then cannot
     leave torn JSON, and a planted symlink cannot redirect the write."""
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
@@ -659,7 +716,7 @@ def _write_run_file(recorder: EvalRecorder, path: Path) -> None:
         # run the plugin saves to a file repository.
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as staged:
-            staged.write(dump_run_json(recorder.to_run_record()))
+            staged.write(dump_run_json(run))
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -676,10 +733,24 @@ def _save_recorded_run(config: pytest.Config) -> bool:
     # Only now, with an eval to save, is the git context worth a subprocess.
     recorder.context = _detect_run_context(config)
 
+    run = recorder.to_run_record()
+    read_file = (
+        read_files_from_directory(state.file_spool)
+        if state.file_spool is not None
+        else None
+    )
+    if read_file is not None:
+        state.oversize_files = _count_oversize_files(run)
+
     if state.output_file:
         run_path = Path(state.output_file)
         try:
-            _write_run_file(recorder, run_path)
+            _write_run_file(run, run_path)
+            if read_file is not None:
+                # Beside the run file, where `evaltrack push` finds them.
+                state.files_saved = copy_run_files_to_directory(
+                    run, read=read_file, directory=files_directory_of(run_path)
+                )
         except Exception as exc:
             print(
                 f"\nevaltrack: could not write run {recorder.id} to {run_path}. "
@@ -696,7 +767,12 @@ def _save_recorded_run(config: pytest.Config) -> bool:
     # Reported, because a silent fallback hides a broken CI setup.
     try:
         repository = open_repository(url)
-        repository.save_run(recorder.to_run_record())
+        # The files first, so a saved run never names a file that is not there.
+        if read_file is not None:
+            state.files_saved = copy_run_files(
+                run, read=read_file, destination=repository
+            )
+        repository.save_run(run)
     except Exception as exc:
         print(
             f"\nevaltrack: could not save run {recorder.id} to {url}. "
@@ -724,6 +800,38 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # n
             session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
 
 
+def _count_oversize_files(run: RunRecord) -> int:
+    """How many files in `run` are a fingerprint only because of their size."""
+    return len(
+        {
+            inner["sha256"]
+            for inner in iter_fingerprints(dump_plain(run))
+            if not inner.get("stored") and inner["size"] > MAX_STORED_FILE_BYTES
+        }
+    )
+
+
+def describe_files(saved: FilesCopied | None, *, oversize: int) -> list[str]:
+    """The lines of the session report about the files of the run. Empty when the
+    run holds no file."""
+    lines: list[str] = []
+    stored = [*saved.copied, *saved.already_there] if saved is not None else []
+    if stored:
+        size = _format_size(sum(file.size for file in stored))
+        lines.append(f"The run stores {len(stored)} file(s), {size} in all.")
+    if saved is not None and saved.missing:
+        lines.append(
+            f"{len(saved.missing)} file(s) could not be read back to store, so "
+            "the run shows them by their fingerprint."
+        )
+    if oversize:
+        lines.append(
+            f"{oversize} file(s) larger than {_format_size(MAX_STORED_FILE_BYTES)} "
+            "are stored as a fingerprint, without their content."
+        )
+    return lines
+
+
 _LARGE_OUTPUT_HINT = (
     "A large output makes the run slow to open. Return only what the "
     "evaluators need from the task, or register a converter for the type of "
@@ -733,6 +841,8 @@ _LARGE_OUTPUT_HINT = (
 
 
 def _format_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
     return f"{size / 1024:.0f} KB" if size < 1024 * 1024 else f"{size / 1024**2:.1f} MB"
 
 
@@ -769,7 +879,8 @@ def pytest_terminal_summary(  # noqa: PLR0917
     state = config.stash[_state_key]
     run_id = state.failed_run_id
     large_outputs = state.recorder.large_outputs
-    if run_id is None and not large_outputs:
+    file_lines = describe_files(state.files_saved, oversize=state.oversize_files)
+    if run_id is None and not large_outputs and not file_lines:
         return
     terminalreporter.write_sep("=", "evaltrack", cyan=True, bold=True)
     if run_id is not None:
@@ -779,6 +890,8 @@ def pytest_terminal_summary(  # noqa: PLR0917
         terminalreporter.write_line(
             f"    evaltrack ui --run-id {run_id}", cyan=True, bold=True
         )
+    for line in file_lines:
+        terminalreporter.write_line(line)
     if large_outputs:
         for line in describe_large_outputs(
             large_outputs, limit=state.recorder.large_output_bytes

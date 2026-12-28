@@ -11,6 +11,10 @@ The ref is separate. A re-push does not update the `--commit`, `--pr` or `--titl
 already points at the run. See
 [Moving a ref is idempotent](./repositories.md#moving-a-ref-is-idempotent).
 
+The [files](./outputs.md#files) of the run are pushed with it, from the directory beside the run
+file. If that directory is gone, the run is still pushed, and a warning says how many files are
+missing.
+
 ## evaltrack promote
 
 `promote` writes `baseline` to the remote. If the target is the local repository, the command exits
@@ -91,6 +95,10 @@ repository holds the run. Without a remote, the page shows the run alone and say
 The page holds the inputs and outputs that the run recorded. Share it with the same care as the run.
 A value over 16 KB is left out, so a report of a large run stays small. Pass `--full` to embed every
 value whole.
+
+The page embeds each stored image of the run up to 256 KB. Any other [file](./outputs.md#files) is
+shown by its name and size. Pass `--embed-files` to embed every stored file, which makes each one a
+download from the page.
 
 **Exit codes:**
 

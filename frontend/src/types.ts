@@ -41,6 +41,9 @@ export interface EvaluatorResult {
    *  beyond its value, never how it was configured. Left untyped, since only
    *  the runner that wrote it knows what is in there. */
   details?: Record<string, unknown>;
+  /** How a renderer in the test suite asked for the result to be shown. Read
+   *  it with `readView`. Absent on a result with no renderer. */
+  view?: unknown;
 }
 
 /** Which eval runner produced a test's eval, and at what version. */

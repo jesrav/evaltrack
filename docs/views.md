@@ -112,6 +112,8 @@ does not get the view.
 | `blocks.badge(text, tone=...)`          | A short label. The tone is `neutral`, `info` or `warn`    |
 | `blocks.section(title, blocks=...)`     | A titled group of blocks that the reader can fold         |
 | `blocks.steps([blocks.step(...), ...])` | A timeline of steps, such as what an agent did            |
+| `blocks.image(source, alt=...)`         | An image from the run's [files](./outputs.md#files)       |
+| `blocks.file(source, name=...)`         | A file to download, shown by its name, type and size      |
 
 In a markdown block, raw HTML is shown as text and never runs. An image from the web is not loaded,
 because a report must open with no network. The content of a chat message is drawn as markdown too.
@@ -120,6 +122,25 @@ A value in a `key_value` block or in a table cell that is not text is shown as a
 
 A step of a timeline has a `kind`, a `title` and its own blocks, and it can show the tokens it used
 and how long it took. The reader can fold each step.
+
+### Images and files
+
+The source of an `image` or a `file` block is the content as `bytes`, an `evaltrack.File`, or a file
+from the value that the renderer got. In that value, a file is a dict with the one key `$binary`.
+Pass the dict as it is:
+
+```python
+def render_chart(output: dict[str, Any]) -> View:
+    return View(
+        summary=output["title"],
+        blocks=[blocks.image(output["chart"], alt=output["title"])],
+    )
+```
+
+A page shows a PNG, a JPEG, a GIF or a WebP as an image. It shows any other file, an SVG included,
+as a name with a link to download it, because a page must never run what a file holds. A file whose
+content is not stored is shown by its fingerprint. See [Files](./outputs.md#files) for when the
+content is stored.
 
 ## Pydantic AI agents
 
@@ -162,6 +183,34 @@ evaltrack.views.register(
     render_details=render_trace,
 )
 ```
+
+## A view of an evaluator's result
+
+A renderer can also say how to show what an evaluator answered. Register it for the evaluators by
+name, with `evaltrack.views.register_evaluator`:
+
+```python
+def render_judge(result: dict[str, Any]) -> View:
+    rubric = result["details"].get("rubric", {})
+    return View(
+        summary=result["reason"],
+        blocks=[
+            blocks.markdown(result["reason"] or ""),
+            blocks.table(["criterion", "met"], rows=[[k, v] for k, v in rubric.items()]),
+        ],
+    )
+
+
+evaltrack.views.register_evaluator("judge", evaluators=("LLMJudge",), render=render_judge)
+```
+
+The name of an evaluator is the one the run stores in `evaluator.name`. For pydantic-evals, that is
+the name of the evaluator's class. The renderer gets the whole result as the run stores it: `value`,
+`reason`, `evaluator`, `details`, and the `verdict` and `bar` the result reached. The view is stored
+on the result, and the pane shows it at the top of the result's card.
+
+Two registrations cannot claim the same evaluator. A renderer that raises gives no view, as for a
+value.
 
 ## Large views
 

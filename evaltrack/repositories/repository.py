@@ -8,6 +8,10 @@ can tell this one by `runs/` existing with no stamp.
     summaries/{id}.json            list-cheap RunSummary sidecar (derived)
     refs/{name}.log.jsonl          append-only reflog. Its last entry is the
                                    ref's current target (no separate pointer)
+    files/{sha256}                 the content of a file a run holds, by its hash
+
+A file is kept once, whichever runs hold it, and deleting a run leaves its
+files, since another run can hold them.
 
 The sidecar exists so `list_runs` never reads a run body. A missing sidecar
 is re-projected from the run on demand.
@@ -20,6 +24,7 @@ A sidecar carries no schema stamp and parses under any version. So a
 that, a listing keeps offering runs that fail when they are opened.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -33,6 +38,7 @@ from evaltrack.core.errors import (
     InvalidIdentifierError,
     UnsupportedSchemaError,
 )
+from evaltrack.core.files import is_sha256
 from evaltrack.core.refs import (
     ReflogEntry,
     ensure_lowercase_ref_name,
@@ -52,6 +58,7 @@ _RUNS_PREFIX = "runs/"
 _SUMMARIES_PREFIX = "summaries/"
 _REFS_PREFIX = "refs/"
 _REFLOG_SUFFIX = ".log.jsonl"
+_FILES_PREFIX = "files/"
 # Below the shortest key a backend accepts, whether that limit covers one path
 # component or the whole key.
 _MAX_KEY_LENGTH = 200
@@ -151,6 +158,15 @@ def _build_summary_path(run_id: str) -> str:
 
 def _build_reflog_path(name: str) -> str:
     return f"{_REFS_PREFIX}{_ensure_safe_ref_name(name)}{_REFLOG_SUFFIX}"
+
+
+def _build_file_path(sha256: str) -> str:
+    if not is_sha256(sha256):
+        raise InvalidIdentifierError(
+            f"{sha256!r} cannot name a stored file: a file is named by its "
+            "SHA-256, 64 lowercase hex characters"
+        )
+    return f"{_FILES_PREFIX}{sha256}"
 
 
 class RunRepository:
@@ -318,6 +334,33 @@ class RunRepository:
             run = self.load_run(run_id)
             return RunSummary.from_run(run) if run is not None else None
         return summary
+
+    # --- files ---
+
+    def save_file(self, content: bytes) -> str:
+        """Save the content of a file under its hash, and return the hash.
+        Saving the same content again changes nothing."""
+        sha256 = hashlib.sha256(content).hexdigest()
+        self._store.write(content, _build_file_path(sha256))
+        return sha256
+
+    def load_file(self, sha256: str) -> bytes | None:
+        """The content of the file with this hash, or `None` if absent.
+
+        Raises:
+            InvalidIdentifierError: when `sha256` is not a SHA-256.
+        """
+        try:
+            return self._store.read(_build_file_path(sha256))
+        except ObjectNotFoundError:
+            return None
+
+    def list_files(self) -> Iterator[str]:
+        """The hash of every stored file."""
+        for path in self._store.list(_FILES_PREFIX):
+            name = path[len(_FILES_PREFIX) :]
+            if is_sha256(name):
+                yield name
 
     # --- refs ---
 

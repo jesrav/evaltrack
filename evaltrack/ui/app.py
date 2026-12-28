@@ -26,6 +26,7 @@ from evaltrack.readback.mainline import NoRemote
 from evaltrack.repositories import RunRepository
 from evaltrack.ui.models import MountedRepository, ProjectConfig, RepositoryInfo
 from evaltrack.ui.routes import static as static_routes
+from evaltrack.ui.routes.files import build_files_router
 from evaltrack.ui.routes.history import build_history_router
 from evaltrack.ui.routes.meta import build_meta_router
 from evaltrack.ui.routes.refs import build_refs_router
@@ -158,6 +159,7 @@ def create_app(
     )
     app.include_router(build_refs_router(resolve, run_cache=run_cache))
     app.include_router(build_history_router(resolve, remote))
+    app.include_router(build_files_router(mounts.values()))
 
     # Absent in development (Vite run separately) and in tests.
     assets_dir = static_routes.STATIC_DIR / "assets"

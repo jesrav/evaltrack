@@ -1,5 +1,8 @@
 """`evaltrack report`, which writes a run as a single HTML file."""
 
+import base64
+import hashlib
+import shutil
 from pathlib import Path
 
 import pytest
@@ -12,6 +15,7 @@ from evaltrack.repositories import open_repository
 
 from ..factories import make_attempt, make_round
 from ..fakes import RaisingStore, mount_fake_azure
+from ..plugin.helpers import make_eval_source, run_pytest
 from ..report_support import embedded_report_json, embedded_run, recorded_output
 from .helpers import (
     configure_local,
@@ -19,6 +23,8 @@ from .helpers import (
     seed_run_in_repo,
     write_run_file,
 )
+
+pytest_plugins = ["pytester"]
 
 pytestmark = pytest.mark.usefixtures("report_template")
 
@@ -413,3 +419,84 @@ def test_report_never_prints_a_credential_in_a_rejected_remote_url(
     )
     assert "warning" in result.err and "EVALTRACK_REMOTE" in result.err
     assert embedded_report_json(page)["mainline_error"] == "the remote did not open"
+
+
+# --- the files of a run ---
+
+_PNG = b"\x89PNG\r\n\x1a\n" + b"\x05" * 24
+_BINARY = b"\x00\xff\x01\xfe"
+
+
+def _run_tests_that_record_files(tmp_path: Path, pytester: pytest.Pytester) -> Path:
+    """A run file from a real session whose output holds an image and another
+    file, with their content beside it."""
+    pytester.makepyfile(
+        test_x=make_eval_source(
+            task=f"return {{'image': {_PNG!r}, 'raw': {_BINARY!r}}}"
+        )
+    )
+    run_file = tmp_path / "run.json"
+    run_pytest(pytester, f"--evaltrack-run-file={run_file}").assert_outcomes(passed=1)
+    return run_file
+
+
+def _sha(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def test_report_embeds_the_images_of_a_run_file(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_files(tmp_path, pytester)
+    output = tmp_path / "run.html"
+    result = run_cli(["report", "--run-file", str(run_file), "--output", str(output)])
+    assert result.code == 0, result.err
+    files = embedded_report_json(output.read_text(encoding="utf-8"))["files"]
+    assert files == {
+        _sha(_PNG): "data:image/png;base64," + base64.b64encode(_PNG).decode()
+    }
+
+
+def test_report_embeds_every_file_when_asked(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_files(tmp_path, pytester)
+    output = tmp_path / "run.html"
+    result = run_cli(
+        [
+            "report",
+            "--run-file",
+            str(run_file),
+            "--embed-files",
+            "--output",
+            str(output),
+        ]
+    )
+    assert result.code == 0, result.err
+    files = embedded_report_json(output.read_text(encoding="utf-8"))["files"]
+    assert isinstance(files, dict)
+    assert files[_sha(_BINARY)] == (
+        "data:application/octet-stream;base64," + base64.b64encode(_BINARY).decode()
+    )
+
+
+def test_push_carries_the_files_of_a_run_file_into_the_repository(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_files(tmp_path, pytester)
+    url = str(tmp_path / "repo")
+    result = run_cli(["push", "--run-file", str(run_file), "--repository", url])
+    assert result.code == 0, result.err
+    assert open_repository(url).load_file(_sha(_PNG)) == _PNG
+    assert "pushed 2 file(s) of the run" in result.out
+
+
+def test_push_warns_when_the_files_of_the_run_are_gone(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_files(tmp_path, pytester)
+    shutil.rmtree(tmp_path / "run.json.files")
+    url = str(tmp_path / "repo")
+    result = run_cli(["push", "--run-file", str(run_file), "--repository", url])
+    assert result.code == 0, "the run is still worth saving"
+    assert "2 file(s) of the run are not in" in result.err

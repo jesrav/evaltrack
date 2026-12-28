@@ -6,6 +6,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { formatFallbackString } from "../extract";
 import { formatDuration } from "../format";
 import type { Block, ChatMessage, Step } from "../views";
+import { FileView } from "./FileView";
 import { JsonView } from "./JsonView";
 
 export function BlockList({ blocks }: { blocks: Block[] }) {
@@ -96,6 +97,10 @@ function BlockView({ block }: { block: Block }) {
           ))}
         </ol>
       );
+    case "image":
+      return <FileView env={block.file} alt={block.alt} size="block" />;
+    case "file":
+      return <FileView env={block.file} />;
     case "unknown":
       return (
         <div className="block-unknown">

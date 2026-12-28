@@ -30,12 +30,13 @@ from evaltrack.core.repetition import (
     merge_attempts,
     stack_attempts,
 )
-from evaltrack.core.run_record import MarkerSettings
+from evaltrack.core.run_record import MarkerSettings, dump_plain
 from evaltrack.core.score_bars import (
     apply_score_bars,
     raise_on_unmatched_score_bars,
 )
-from evaltrack.core.views import Renderer, View, render_view
+from evaltrack.core.user_values import to_stored_form
+from evaltrack.core.views import Renderer, View, render_evaluator_result, render_view
 from evaltrack.failure import assert_cases_passed, raise_on_round_errors
 from evaltrack.translators import find_translator
 
@@ -181,6 +182,8 @@ class MarkedTest:
         # The only place that applies the marker's bars.
         raise_on_unmatched_score_bars(eval_round, self.settings.score_bars)
         eval_round = apply_score_bars(eval_round, self.settings.score_bars)
+        # After the bars, so a renderer sees the verdict a result reached.
+        eval_round = _apply_evaluator_views(eval_round)
         return _apply_marker_views(eval_round, self.renderers)
 
     def _add(
@@ -250,6 +253,29 @@ def _apply_marker_views(
             if view is not None:
                 views[field] = view
         attempts.append(attempt.model_copy(update={"views": views}))
+    return eval_round.model_copy(update={"attempts": attempts})
+
+
+def _apply_evaluator_views(eval_round: EvalRound) -> EvalRound:
+    """A copy of `eval_round` with a view on every result whose evaluator has a
+    registered renderer. `eval_round` itself when no result gets one."""
+    attempts: list[RoundAttempt] = []
+    rendered = False
+    for attempt in eval_round.attempts:
+        results = dict(attempt.results)
+        for key, result in attempt.results.items():
+            if result.view is not None:
+                continue
+            view = render_evaluator_result(
+                to_stored_form(dump_plain(result, exclude={"view"})),
+                evaluator=result.evaluator.name,
+            )
+            if view is not None:
+                results[key] = result.model_copy(update={"view": view})
+                rendered = True
+        attempts.append(attempt.model_copy(update={"results": results}))
+    if not rendered:
+        return eval_round
     return eval_round.model_copy(update={"attempts": attempts})
 
 

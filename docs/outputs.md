@@ -115,6 +115,46 @@ If your eval runner records traces, use them for the full data. A translator can
 IDs in the `details` of an attempt. The pydantic-evals translator does this when tracing is
 configured, for example with Logfire.
 
+## Files
+
+A value can hold a file: an image the task got as input, a chart or a PDF it made. evaltrack stores
+`bytes` that are not text as a file. In the run, the file is a fingerprint: the SHA-256 of the
+content, its size, and its media type when the first bytes show it. The content is stored apart from
+the run, once for each different file, so the same image in a hundred cases is kept once.
+
+To give a file a name, or to store a file from a path, use `evaltrack.File`:
+
+```python
+Case(name="invoice", inputs={"scan": evaltrack.File("fixtures/invoice.pdf")})
+```
+
+`File(content, name=..., media_type=...)` also takes the content as bytes. Use it for a file that is
+text, such as a CSV, which is otherwise stored as text.
+
+The dashboard and the report show a stored PNG, JPEG, GIF or WebP as an image, and any other file as
+its name and size with a link to download it. When you compare two runs, a file is the same when its
+content is the same.
+
+!!! warning "A stored file is as confidential as the run"
+
+    The content of each file goes where the run goes: your local repository, the remote on
+    `evaltrack push`, and a report. To keep files out, set `store_files = false` under
+    `[tool.evaltrack]`. The run then holds the fingerprint only.
+
+Know these limits:
+
+- A file larger than 1 MB is not stored. The run holds its fingerprint, and pytest says how many
+  files that applies to.
+- With `--evaltrack-run-file run.json`, the files are written to the directory `run.json.files`
+  beside the run file. `evaltrack push` and `evaltrack report --run-file` read them from there, so
+  keep the two together, for example in the same CI artifact.
+- A file is stored only from inside a test with the evaltrack marker.
+- Deleting a run does not delete its files, because another run can hold the same file.
+- A report embeds each stored image up to 256 KB. Pass `--embed-files` to embed every stored file.
+
+This is experimental. The fields of a fingerprint beyond `sha256` and `size` can change between
+releases.
+
 ---
 
 **Related:** [Custom views](./views.md) · [Translators](./translators.md) ·
