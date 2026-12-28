@@ -1,0 +1,15 @@
+[project]
+name = "evaltrack-folder"
+version = "0.0.0"
+description = "Example of an evaltrack exporter plugin: writes a run into a folder"
+requires-python = ">=3.11"
+dependencies = ["evaltrack"]
+
+# The name of the entry point is what `evaltrack export --to` takes. The value
+# names the factory.
+[project.entry-points."evaltrack.exporters"]
+folder = "evaltrack_folder:create"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
