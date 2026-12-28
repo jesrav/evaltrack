@@ -263,6 +263,44 @@ def test_escape_sequences_in_a_refusal_stay_out_of_the_terminal(
     )
 
 
+def test_a_message_of_several_lines_keeps_its_line_breaks(
+    tmp_path: Path, install_plugins: InstallPlugins
+) -> None:
+    """An SDK's error often spans lines, and it has to stay readable."""
+    run_file = write_run_file(tmp_path)
+    fake = FakeExporter(
+        raises_on_export=ExportError("the platform said no\nstatus: \x1b[31m403")
+    )
+    install_plugins(fake=fake.create)
+
+    result = run_cli(["export", "--to", "fake", "--run-file", str(run_file.path)])
+
+    assert result.code == 1, "the platform turning the run away exits 1"
+    assert result.err.splitlines() == [
+        "export: the platform said no",
+        "status: ?[31m403",
+    ], "the line break should stay, and the escape character should be replaced"
+
+
+def test_a_warning_of_several_lines_keeps_its_line_breaks(
+    tmp_path: Path, install_plugins: InstallPlugins
+) -> None:
+    run_file = write_run_file(tmp_path)
+    fake = FakeExporter(
+        result=ExportResult(
+            platform_run_id="copy-7", created=True, warnings=["a tag was cut:\nlong"]
+        )
+    )
+    install_plugins(fake=fake.create)
+
+    result = run_cli(["export", "--to", "fake", "--run-file", str(run_file.path)])
+
+    assert result.code == 0, "a completed export exits 0"
+    assert result.err.splitlines() == ["warning: a tag was cut:", "long"], (
+        "the line break in the warning should stay"
+    )
+
+
 def test_an_exporter_that_returns_no_result_exits_1_as_a_plugin_bug(
     tmp_path: Path, install_plugins: InstallPlugins
 ) -> None:

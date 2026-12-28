@@ -694,9 +694,9 @@ def _export_to_platform(args: argparse.Namespace) -> int:
         # Before the run is read, so invalid settings fail before any work is done.
         exporter = create(_collect_exporter_settings(args, config))
     except ExportSettingsError as exc:
-        _refuse_usage(args, f"--to {args.exporter}: {_printable(str(exc))}")
+        _refuse_usage(args, f"--to {args.exporter}: {_printable_lines(str(exc))}")
     except ExportError as exc:
-        print(f"export: {_printable(str(exc))}", file=sys.stderr)
+        print(f"export: {_printable_lines(str(exc))}", file=sys.stderr)
         return 1
     except Exception:
         return _report_plugin_bug(args.exporter)
@@ -718,12 +718,12 @@ def _export_to_platform(args: argparse.Namespace) -> int:
         )
     except ExportError as exc:
         # The platform turning the run away is a defined outcome, so exit 1.
-        print(f"export: {_printable(str(exc))}", file=sys.stderr)
+        print(f"export: {_printable_lines(str(exc))}", file=sys.stderr)
         return 1
     except Exception:
         return _report_plugin_bug(args.exporter)
     for warning in result.warnings:
-        print(f"warning: {_printable(warning)}", file=sys.stderr)
+        print(f"warning: {_printable_lines(warning)}", file=sys.stderr)
     print(_describe_export(run, exporter=args.exporter, result=result))
     return 0
 
@@ -987,6 +987,12 @@ def _format_ref_target(tip: ReflogEntry | None) -> str:
             f"#{tip.pr}" if tip.title is None else f"#{tip.pr} {_printable(tip.title)}"
         )
     return "  ".join(fields)
+
+
+def _printable_lines(text: str) -> str:
+    """`text` with every line made printable and its line breaks kept, for a
+    message that can span lines."""
+    return "\n".join(_printable(line) for line in text.splitlines())
 
 
 def _printable(text: str) -> str:

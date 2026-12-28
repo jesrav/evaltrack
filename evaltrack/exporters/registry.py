@@ -35,8 +35,8 @@ def load_exporter(name: str) -> ExporterFactory:
         The exporter's factory.
 
     Raises:
-        ExporterUnavailableError: when no installed plugin has the name, or
-            when the plugin that has it does not load.
+        ExporterUnavailableError: when no installed plugin has the name, when
+            more than one has it, or when the plugin that has it does not load.
     """
     found = [
         entry_point
@@ -49,6 +49,13 @@ def load_exporter(name: str) -> ExporterFactory:
             f"no exporter named {name!r} is installed. Installed exporters: "
             f"{', '.join(installed) or 'none'}. An exporter is a plugin package, "
             "installed beside evaltrack."
+        )
+    # One package found twice on the path gives the same origin, and is no clash.
+    origins = sorted({_describe_origin(entry_point) for entry_point in found})
+    if len(origins) > 1:
+        raise ExporterUnavailableError(
+            f"more than one installed plugin has an exporter named {name!r}: "
+            f"{' and '.join(origins)}. Uninstall all but one of them."
         )
     entry_point = found[0]
     try:

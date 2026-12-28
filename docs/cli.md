@@ -71,7 +71,7 @@ evaltrack export --to myplatform --run-file run.json --set project=evals
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | The run was printed or exported, or the platform already holds it.                                                                                      |
 | `1`  | The repository does not hold the run. With `--to`: the platform refused the run, or the exporter failed with an error of its own (a bug in the plugin). |
-| `2`  | No repository is named, the flags or the exporter's settings are invalid, or no installed exporter has the name.                                        |
+| `2`  | No repository is named, the flags or the exporter's settings are invalid, or no installed exporter has the name, or more than one has it.               |
 
 ## evaltrack report
 

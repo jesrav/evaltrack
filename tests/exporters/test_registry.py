@@ -6,9 +6,10 @@ from evaltrack.exporters import (
     ExporterUnavailableError,
     list_exporters,
     load_exporter,
+    registry,
 )
 
-from ..fakes import FakeExporter, InstallPlugins
+from ..fakes import FakeEntryPoint, FakeExporter, InstallPlugins
 
 
 def test_the_installed_exporters_are_listed_by_name_without_being_loaded(
@@ -90,4 +91,40 @@ def test_a_plugin_that_fails_in_another_way_is_named_with_what_it_raised(
     message = str(excinfo.value)
     assert "'broken'" in message and "RuntimeError: bad plugin" in message, (
         "the error should name the exporter and the exception it raised"
+    )
+
+
+def test_a_name_that_two_plugins_have_is_refused_and_names_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Loading the first one found would send a run to whichever platform
+    happens to be listed first."""
+    create = FakeExporter().create
+    installed = [
+        FakeEntryPoint("fake", create, value="first_plugin:create"),
+        FakeEntryPoint("fake", create, value="second_plugin:create"),
+    ]
+    monkeypatch.setattr(registry, "_installed_entry_points", lambda: installed)
+
+    with pytest.raises(ExporterUnavailableError) as excinfo:
+        load_exporter("fake")
+
+    message = str(excinfo.value)
+    assert "more than one installed plugin" in message and "'fake'" in message, (
+        "the error should say that the name is taken twice"
+    )
+    assert "first_plugin:create" in message and "second_plugin:create" in message, (
+        "the error should name both plugins, so the user knows what to uninstall"
+    )
+
+
+def test_one_plugin_that_is_found_twice_is_no_clash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeExporter()
+    installed = [FakeEntryPoint("fake", fake.create)] * 2
+    monkeypatch.setattr(registry, "_installed_entry_points", lambda: installed)
+
+    assert load_exporter("fake") == fake.create, (
+        "the same entry point listed twice should load as one plugin"
     )
