@@ -82,4 +82,9 @@ Once the package is on PyPI, the same workflow deploys the docs for the release'
 to the `gh-pages` branch through [mike]. The branch, the Pages settings and the DNS record were set
 up once by hand.
 
+A pre-release, such as `0.7.0a1`, goes the same way with two differences. Leave the changelog's
+`[Unreleased]` heading as it is, and tick "Set as a pre-release" on the GitHub release. The workflow
+then publishes to PyPI and deploys no docs, so `latest` stays on the last full release. The `dev`
+docs describe a pre-release.
+
 [mike]: https://github.com/squidfunk/mike
