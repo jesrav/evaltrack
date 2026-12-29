@@ -3,10 +3,12 @@ a run after it is recorded, and the dispatch that opens a repository."""
 
 from evaltrack.config import names_a_url
 from evaltrack.repositories.lifecycle import (
+    FileCleanup,
     PromoteResult,
     RefDeletion,
     delete_ref_and_orphaned_runs,
     delete_run_if_unreferenced,
+    delete_unreferenced_files,
     promote,
 )
 from evaltrack.repositories.repository import RunRepository, RunSummary
@@ -14,12 +16,14 @@ from evaltrack.repositories.repository import RunRepository, RunSummary
 # What a caller binds. The repository `open_repository` hands back, the
 # operations that act on it, and the types those return.
 __all__ = [
+    "FileCleanup",
     "PromoteResult",
     "RefDeletion",
     "RunRepository",
     "RunSummary",
     "delete_ref_and_orphaned_runs",
     "delete_run_if_unreferenced",
+    "delete_unreferenced_files",
     "open_repository",
     "promote",
 ]

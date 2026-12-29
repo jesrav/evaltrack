@@ -43,7 +43,7 @@ from evaltrack.core.errors import (
     InvalidIdentifierError,
     UnsupportedSchemaError,
 )
-from evaltrack.core.files import is_sha256
+from evaltrack.core.files import is_sha256, iter_fingerprints
 from evaltrack.core.refs import (
     ReflogEntry,
     ensure_lowercase_ref_name,
@@ -410,6 +410,50 @@ class RunRepository:
             name = path[len(_FILES_PREFIX) :]
             if is_sha256(name):
                 yield name
+
+    def delete_file(self, sha256: str) -> None:
+        """Delete the content of one file. A hash with no file is a no-op.
+
+        This is the storage primitive. It does not ask whether a run still
+        names the file, so a delete here can leave a run that shows the file
+        by its fingerprint. `delete_unreferenced_files` is the way to remove
+        files.
+
+        Raises:
+            InvalidIdentifierError: when `sha256` is not a SHA-256.
+        """
+        try:
+            self._store.delete(_build_file_path(sha256))
+        except ObjectNotFoundError:
+            pass
+
+    def iter_named_files(self) -> Iterator[str]:
+        """The hash of each file a stored run names, once for each time it is
+        named.
+
+        Raises:
+            CorruptRecordError: when a stored run is not JSON, since the files
+                it names are then unknown.
+        """
+        for run_id in self._iter_run_ids():
+            path = f"{_RUNS_PREFIX}{run_id}.json"
+            try:
+                data = self._store.read(path)
+            except ObjectNotFoundError:
+                # Deleted since the listing.
+                continue
+            # Read as JSON and not as a run, so that a run recorded under
+            # another schema still keeps its files.
+            try:
+                plain = json.loads(data)
+            except ValueError as exc:
+                raise CorruptRecordError(
+                    f"unreadable run {run_id}: {path} is not JSON ({exc}), so "
+                    "the files it names are unknown. Delete the run to reclaim "
+                    "the key."
+                ) from exc
+            for inner in iter_fingerprints(plain):
+                yield inner["sha256"]
 
     # --- refs ---
 

@@ -50,6 +50,7 @@ from evaltrack.report.page import collect_report_data, render_report
 from evaltrack.repositories import (
     RunRepository,
     RunSummary,
+    delete_unreferenced_files,
     open_repository,
     promote,
 )
@@ -269,6 +270,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     refs.set_defaults(func=_cmd_refs)
     _add_repository_flags(refs, required=True, url_help="Repository path or URL.")
+
+    prune_files = sub.add_parser(
+        "prune-files",
+        help="Delete the stored files that no run names.",
+        allow_abbrev=False,
+    )
+    prune_files.set_defaults(func=_cmd_prune_files)
+    _add_repository_flags(
+        prune_files, required=True, url_help="Repository path or URL."
+    )
+    prune_files.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        default=False,
+        help="Say how many files would be deleted, and delete nothing.",
+    )
 
     export = sub.add_parser(
         "export",
@@ -640,6 +658,17 @@ def _cmd_refs(args: argparse.Namespace) -> int:
         print(line)
     if not lines:
         print(f"note: {target.url} holds no refs yet", file=sys.stderr)
+    return 0
+
+
+def _cmd_prune_files(args: argparse.Namespace) -> int:
+    target = _open_target_repository(args)
+    cleanup = delete_unreferenced_files(target.repository, dry_run=args.dry_run)
+    verb = "would delete" if args.dry_run else "deleted"
+    print(
+        f"{verb} {len(cleanup.removed)} file(s) that no run names, "
+        f"and kept {cleanup.kept}"
+    )
     return 0
 
 

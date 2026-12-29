@@ -160,6 +160,24 @@ The dashboard is an unauthenticated server bound to `127.0.0.1`. The
 [security policy](https://github.com/jesrav/evaltrack/blob/main/SECURITY.md#dashboard-trust-model)
 has the threat model.
 
+### Cleaning up files
+
+A run keeps the content of its [files](./outputs.md#files) apart from the run, once for each
+different file. Deleting a run leaves its files, because another run can hold the same file.
+[`evaltrack prune-files`](./cli.md#evaltrack-prune-files) deletes the files that no run names:
+
+```bash
+evaltrack prune-files --remote --dry-run   # how many files would go
+evaltrack prune-files --remote
+```
+
+To remove a file that should not have been stored, delete every run that holds it, then run
+`prune-files`.
+
+A session saves its files before its run. A cleanup that runs between the two deletes those files,
+and the run then shows them by their fingerprint. So run the cleanup when nothing saves to the
+repository, for example from a scheduled job and not from the pipeline of a pull request.
+
 ### Repairing a torn reflog
 
 A crash during a move can leave a torn last line in a ref's reflog. Reading that ref then fails, and

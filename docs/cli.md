@@ -49,6 +49,21 @@ pr/482    01KZ5HPEFPMGTMCXB288BVGECV  2026-08-04T04:49:47Z  #482 Rework the summ
 Both listings are for reading. The fields and their order can change in any release. Don't script
 against them.
 
+## evaltrack prune-files
+
+Deletes the content of every [stored file](./outputs.md#files) that no run in the repository names.
+A deleted run leaves its files, because another run can hold the same file, so this is what removes
+them. `--dry-run` says how many files would be deleted, and deletes nothing.
+
+```text
+$ evaltrack prune-files --remote
+deleted 14 file(s) that no run names, and kept 203
+```
+
+The command reads every run, so it is slow on a large repository. Do not run it while a test session
+or an `evaltrack push` saves to the same repository. See
+[Cleaning up files](./repositories.md#cleaning-up-files).
+
 ## evaltrack export
 
 Prints a recorded run as JSON. Use it to inspect a run or archive one outside the repository. The

@@ -35,6 +35,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   keep the fingerprint only, as before. A file larger than 1 MB is never stored. With
   `--evaltrack-run-file`, the files are written beside the run file, in `<run file>.files`. See
   [Stored outputs › Files](https://evaltrack.jesravnbol.dk/latest/outputs/#files).
+- `evaltrack prune-files`, which deletes the stored files that no run names. A deleted run leaves
+  its files, since another run can hold them, so this is what removes them. `--dry-run` deletes
+  nothing.
 - Experimental: the `image` and `file` blocks, which show a file of the run in a custom view.
 - Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
   the evaluators it names. The renderer gets the result and the attempt it judges. The view is

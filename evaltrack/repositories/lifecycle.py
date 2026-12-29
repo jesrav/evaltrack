@@ -1,5 +1,6 @@
 """What happens to a run after it is recorded. A run is promoted, and later
-collected when no ref reaches it any more.
+collected when no ref reaches it any more. A file is collected when no run
+names it any more.
 
 Each operation here is built from the repository's own reads and writes, and
 touches no storage of its own.
@@ -121,6 +122,48 @@ def delete_run_if_unreferenced(repo: RunRepository, run_id: str) -> str | None:
     if referencing:
         raise RunReferencedError(run_id, referencing)
     return repo.delete_run_unchecked(run_id)
+
+
+class FileCleanup(BaseModel):
+    """Outcome of `delete_unreferenced_files`.
+
+    Attributes:
+        removed: The hashes of the files no run names. They are deleted,
+            unless the cleanup was a dry run.
+        kept: How many files a run names, which stay.
+    """
+
+    removed: list[str]
+    kept: int
+
+
+def delete_unreferenced_files(
+    repo: RunRepository, *, dry_run: bool = False
+) -> FileCleanup:
+    """Delete the content of every file that no stored run names. `dry_run`
+    finds the files and deletes nothing.
+
+    A run that is deleted leaves its files, since another run can hold them.
+    This is what removes them.
+
+    It reads every run, so it is slow on a large repository. It is not atomic
+    under concurrent writers: a session saves its files before its run, so a
+    file saved before this starts, for a run saved after this has read the
+    runs, is deleted. That run then shows the file by its fingerprint.
+
+    Raises:
+        CorruptRecordError: when a stored run is not JSON. Nothing is
+            deleted, since the files that run names are unknown.
+    """
+    # Listed before the runs are read, so a file saved while they are read is
+    # not a candidate.
+    stored = sorted(repo.list_files())
+    named = set(repo.iter_named_files())
+    removed = [sha256 for sha256 in stored if sha256 not in named]
+    if not dry_run:
+        for sha256 in removed:
+            repo.delete_file(sha256)
+    return FileCleanup(removed=removed, kept=len(stored) - len(removed))
 
 
 def _find_reachable_runs(
