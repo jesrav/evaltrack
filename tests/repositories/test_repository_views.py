@@ -9,7 +9,11 @@ from evaltrack.core.errors import CorruptRecordError, UnsupportedSchemaError
 from evaltrack.core.files import collect_files
 from evaltrack.core.run_record import dump_run_json
 from evaltrack.core.run_views import RunViews, dump_run_views_json
-from evaltrack.repositories import RunRepository, delete_run_if_unreferenced
+from evaltrack.repositories import (
+    RunRepository,
+    delete_run_if_unreferenced,
+    delete_unreferenced_files,
+)
 from evaltrack.repositories.files import (
     DirectorySink,
     copy_run_files,
@@ -149,6 +153,21 @@ def test_copying_the_files_of_a_run_takes_those_of_its_views(tmp_path: Path) -> 
     assert [stored.sha256 for stored in beside.copied] == [_SHA]
     assert repo.load_file(_SHA) == _PNG
     assert (tmp_path / "beside" / _SHA).read_bytes() == _PNG
+
+
+def test_cleanup_keeps_a_file_that_only_a_view_names(tmp_path: Path) -> None:
+    run = make_run()
+    views = _views_with_an_image(run.id, tmp_path)
+    repo = RunRepository(MemoryStore())
+    copy_run_files(
+        run, read=read_files_from_directory(tmp_path), destination=repo, views=views
+    )
+    repo.save_views(views)
+    repo.save_run(run)
+
+    assert delete_unreferenced_files(repo).removed == []
+    repo.delete_run_unchecked(run.id)
+    assert delete_unreferenced_files(repo).removed == [_SHA]
 
 
 # --- beside a run file ---

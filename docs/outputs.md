@@ -64,8 +64,8 @@ output stays small, so the table and the report still show the answer. A key in 
 the same key from the eval runner. Only an attempt has details, so for an input, an expected output
 or metadata, evaltrack stores the value and drops the details.
 
-For a Pydantic AI agent, `evaltrack.integrations.pydantic_ai.record_agent_runs()` does this for you.
-See [Custom views › Pydantic AI agents](./views.md#pydantic-ai-agents).
+For a Pydantic AI agent, see the recipe in
+[Custom views](./views.md#recipe-the-steps-of-a-pydantic-ai-agent).
 
 ### A converter for pydantic-ai tool calls
 

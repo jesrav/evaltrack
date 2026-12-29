@@ -428,32 +428,33 @@ class RunRepository:
             pass
 
     def iter_named_files(self) -> Iterator[str]:
-        """The hash of each file a stored run names, once for each time it is
-        named.
+        """The hash of each file a stored run or its views name, once for each
+        time it is named.
 
         Raises:
-            CorruptRecordError: when a stored run is not JSON, since the files
-                it names are then unknown.
+            CorruptRecordError: when a stored run, or the views of one, is not
+                JSON, since the files it names are then unknown.
         """
-        for run_id in self._iter_run_ids():
-            path = f"{_RUNS_PREFIX}{run_id}.json"
-            try:
-                data = self._store.read(path)
-            except ObjectNotFoundError:
-                # Deleted since the listing.
-                continue
-            # Read as JSON and not as a run, so that a run recorded under
-            # another schema still keeps its files.
-            try:
-                plain = json.loads(data)
-            except ValueError as exc:
-                raise CorruptRecordError(
-                    f"unreadable run {run_id}: {path} is not JSON ({exc}), so "
-                    "the files it names are unknown. Delete the run to reclaim "
-                    "the key."
-                ) from exc
-            for inner in iter_fingerprints(plain):
-                yield inner["sha256"]
+        for prefix in (_RUNS_PREFIX, _VIEWS_PREFIX):
+            for path in self._store.list(prefix):
+                if not path.endswith(".json"):
+                    continue
+                try:
+                    data = self._store.read(path)
+                except ObjectNotFoundError:
+                    # Deleted since the listing.
+                    continue
+                # Read as JSON and not as a run, so that a run recorded under
+                # another schema still keeps its files.
+                try:
+                    plain = json.loads(data)
+                except ValueError as exc:
+                    raise CorruptRecordError(
+                        f"{path} is not JSON ({exc}), so the files it names "
+                        "are unknown. Delete its run to reclaim the key."
+                    ) from exc
+                for inner in iter_fingerprints(plain):
+                    yield inner["sha256"]
 
     # --- refs ---
 
