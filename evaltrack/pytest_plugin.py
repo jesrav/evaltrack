@@ -48,6 +48,7 @@ from evaltrack.core.run_record import (
     dump_plain_json,
     dump_run_json,
 )
+from evaltrack.core.run_views import RunViews, TestViews
 from evaltrack.core.views import ViewField
 from evaltrack.marked_test import MarkedTest, bind_marked_test
 from evaltrack.repositories import open_repository
@@ -59,6 +60,7 @@ from evaltrack.repositories.files import (
     files_directory_of,
     read_files_from_directory,
 )
+from evaltrack.repositories.views import write_views_file
 
 # A test puts its own git runner and dirty check here, instead of running git.
 _git_runner_key: pytest.StashKey[Callable[[list[str]], str | None]] = pytest.StashKey()
@@ -563,6 +565,7 @@ class _WorkerRecordedTest(BaseModel):
     nodeid: str
     test: RecordedTest
     large_outputs: list[LargeOutput] = []
+    views: TestViews | None = None
 
 
 def _encode(sent: _WorkerRecordedTest) -> str:
@@ -590,6 +593,7 @@ def _attach_recorded_test(report: pytest.TestReport, *, item: pytest.Item) -> No
         ]
         if final
         else [],
+        views=recorder.build_test_views(nodeid) if final else None,
     )
     try:
         encoded = _encode(sent)
@@ -602,7 +606,9 @@ def _attach_recorded_test(report: pytest.TestReport, *, item: pytest.Item) -> No
             test_file=sent.test.test_file,
         )
         encoded = _encode(
-            sent.model_copy(update={"test": stand_in, "large_outputs": []})
+            sent.model_copy(
+                update={"test": stand_in, "large_outputs": [], "views": None}
+            )
         )
         report.outcome = "failed"
         report.longrepr = (
@@ -659,7 +665,10 @@ class _WorkerResults:
             delattr(report, _RECORDED_TEST_ATTR)
             sent = _WorkerRecordedTest.model_validate_json(encoded)
             self._recorder.add_recorded_test(
-                sent.nodeid, sent.test, large_outputs=sent.large_outputs
+                sent.nodeid,
+                sent.test,
+                large_outputs=sent.large_outputs,
+                views=sent.views,
             )
             self._reported[report.nodeid] = sent
             return
@@ -736,22 +745,29 @@ def _save_recorded_run(config: pytest.Config) -> bool:
     recorder.context = _detect_run_context(config)
 
     run = recorder.to_run_record()
+    views = recorder.to_run_views()
     read_file = (
         read_files_from_directory(state.file_spool)
         if state.file_spool is not None
         else None
     )
     if read_file is not None:
-        state.oversize_files = _count_oversize_files(run, limit=state.max_file_bytes)
+        state.oversize_files = _count_oversize_files(
+            run, views=views, limit=state.max_file_bytes
+        )
 
     if state.output_file:
         run_path = Path(state.output_file)
         try:
             _write_run_file(run, run_path)
+            # Both beside the run file, where `evaltrack push` finds them.
+            write_views_file(views, run_file=run_path)
             if read_file is not None:
-                # Beside the run file, where `evaltrack push` finds them.
                 state.files_saved = copy_run_files_to_directory(
-                    run, read=read_file, directory=files_directory_of(run_path)
+                    run,
+                    read=read_file,
+                    directory=files_directory_of(run_path),
+                    views=views,
                 )
         except Exception as exc:
             print(
@@ -769,11 +785,14 @@ def _save_recorded_run(config: pytest.Config) -> bool:
     # Reported, because a silent fallback hides a broken CI setup.
     try:
         repository = open_repository(url)
-        # The files first, so a saved run never names a file that is not there.
+        # The files and the views first, so a saved run never names a file
+        # that is not there, and never lacks its views.
         if read_file is not None:
             state.files_saved = copy_run_files(
-                run, read=read_file, destination=repository
+                run, read=read_file, destination=repository, views=views
             )
+        if views is not None:
+            repository.save_views(views)
         repository.save_run(run)
     except Exception as exc:
         print(
@@ -802,12 +821,14 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # n
             session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
 
 
-def _count_oversize_files(run: RunRecord, *, limit: int) -> int:
-    """How many files in `run` are a fingerprint only because of their size."""
+def _count_oversize_files(run: RunRecord, *, views: RunViews | None, limit: int) -> int:
+    """How many files in `run` and its `views` are a fingerprint only because of
+    their size."""
+    plain = [dump_plain(run), dump_plain(views) if views is not None else None]
     return len(
         {
             inner["sha256"]
-            for inner in iter_fingerprints(dump_plain(run))
+            for inner in iter_fingerprints(plain)
             if not inner.get("stored") and inner["size"] > limit
         }
     )

@@ -148,7 +148,10 @@ Know these limits:
   Each stored file makes the repository larger, and `evaltrack push` copies it to the remote.
 - With `--evaltrack-run-file run.json`, the files are written to the directory `run.json.files`
   beside the run file. `evaltrack push` and `evaltrack report --run-file` read them from there, so
-  keep the two together, for example in the same CI artifact.
+  keep the two together, for example in the same CI artifact. The [views](./views.md) of the run are
+  beside it too, in `run.json.views.json`.
+- A file that only a [view](./views.md) holds, such as an image that a renderer made, is stored like
+  a file in a value.
 - A file is stored only from inside a test with the evaltrack marker.
 - Deleting a run does not delete its files, because another run can hold the same file.
 - A report embeds each stored image up to 256 KB. Pass `--embed-files` to embed every stored file.

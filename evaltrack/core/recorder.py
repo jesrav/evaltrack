@@ -9,7 +9,7 @@ from ulid import ULID
 
 from evaltrack.core.errors import EvalDefinitionError
 from evaltrack.core.eval_round import EvalRound
-from evaltrack.core.projection import build_case_records
+from evaltrack.core.projection import build_case_records, build_case_views
 from evaltrack.core.run_context import RunContext
 from evaltrack.core.run_record import (
     FAILING_OUTCOMES,
@@ -21,6 +21,7 @@ from evaltrack.core.run_record import (
     TestOutcome,
     dump_output_json,
 )
+from evaltrack.core.run_views import RunViews, TestViews
 
 LARGE_OUTPUT_BYTES: int = 256 * 1024
 """The stored size above which an attempt's output is reported as large."""
@@ -100,6 +101,7 @@ class EvalRecorder:
         # arrived already built. A test in both is stored as received.
         self._accumulators: dict[str, _TestAccumulator] = {}
         self._received: dict[str, RecordedTest] = {}
+        self._received_views: dict[str, TestViews] = {}
         # Only reorders the stored tests. It never drops one.
         self._test_order: dict[str, int] | None = None
 
@@ -189,20 +191,33 @@ class EvalRecorder:
             self._accumulators.get(nodeid, _TestAccumulator())
         )
 
+    def build_test_views(self, nodeid: str) -> TestViews | None:
+        """The views of one test, for the cases `build_recorded_test` gives it.
+        None when the test has no view."""
+        rec = self._accumulators.get(nodeid)
+        cases = build_case_views(rec.rounds) if rec is not None else {}
+        return TestViews(cases=cases) if cases else None
+
     def add_recorded_test(
         self,
         nodeid: str,
         recorded: RecordedTest,
         *,
         large_outputs: Iterable[LargeOutput] = (),
+        views: TestViews | None = None,
     ) -> None:
         """Add a test that another recorder built to this run. A test added again
-        replaces the earlier one, its large outputs included.
+        replaces the earlier one, its large outputs and its views included.
 
         Args:
             large_outputs: The test's entries for `large_outputs`.
+            views: The test's views, from `build_test_views`.
         """
         self._received[nodeid] = recorded
+        if views is None:
+            self._received_views.pop(nodeid, None)
+        else:
+            self._received_views[nodeid] = views
         kept = [large for large in self.large_outputs if large.nodeid != nodeid]
         self.large_outputs = [*kept, *large_outputs]
 
@@ -235,6 +250,18 @@ class EvalRecorder:
             labels=self.context.labels,
             tests=tests,
         )
+
+    def to_run_views(self) -> RunViews | None:
+        """The views of the run `to_run_record` builds, which are stored beside
+        it. None when no test has a view."""
+        tests = {
+            nodeid: views
+            for nodeid in self._accumulators
+            if nodeid not in self._received
+            and (views := self.build_test_views(nodeid)) is not None
+        }
+        tests.update(self._received_views)
+        return RunViews(run_id=self.id, tests=tests) if tests else None
 
     def _build_from_accumulator(self, rec: _TestAccumulator) -> RecordedTest:
         """Details come from the first round. Round-level failures come from every

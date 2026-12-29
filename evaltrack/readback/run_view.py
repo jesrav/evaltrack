@@ -9,8 +9,14 @@ An envelope holds a preview for the table cell, the size, a hash, and the addres
 value. The hash covers the same part of a value that is compared for a small value, so
 two runs diff the same way whatever the size.
 
-A large view of a value is replaced in the same way. Its envelope says `"view": true`, and
-its preview is the view's summary, which is all a table cell shows of a view.
+The views of a run are stored beside it. A page gets them inside the run view, each next
+to what it shows: a case and an attempt have `views`, keyed by field, and a result has
+`view`. Views that name a test, a case, an attempt or a result the run does not have are
+left out.
+
+A large view of a value is replaced in the same way as a value. Its envelope says
+`"view": true`, and its preview is the view's summary, which is all a table cell shows of a
+view.
 """
 
 import hashlib
@@ -23,6 +29,7 @@ from evaltrack.core.run_record import (
     dump_plain,
     dump_plain_json,
 )
+from evaltrack.core.run_views import CaseViews, RunViews, views_for_run
 
 INLINE_VALUE_BYTES: int = 16 * 1024
 """The stored size above which a value is deferred. A model's answer stays
@@ -101,14 +108,44 @@ def _defer_views(views: dict[str, Any], *, limit: int, address: dict[str, Any]) 
         }
 
 
-def build_run_view(run: RunRecord, *, limit: int | None = INLINE_VALUE_BYTES) -> Any:
-    """The run view as plain data. Every value over `limit` bytes is replaced by its
-    envelope. None keeps every value."""
+def _merge_case_views(case: dict[str, Any], views: CaseViews) -> None:
+    """Put the views of one case into its plain form, in place."""
+    plain = dump_plain(views)
+    if plain["views"]:
+        case["views"] = plain["views"]
+    # `zip` stops at the shorter, so views of an attempt the case does not
+    # have are left out.
+    for attempt, attempt_views in zip(
+        case["attempts"], plain["attempts"], strict=False
+    ):
+        if attempt_views["views"]:
+            attempt["views"] = attempt_views["views"]
+        for name, view in attempt_views["results"].items():
+            if name in attempt["results"]:
+                attempt["results"][name]["view"] = view
+
+
+def build_run_view(
+    run: RunRecord,
+    *,
+    views: RunViews | None = None,
+    limit: int | None = INLINE_VALUE_BYTES,
+) -> Any:
+    """The run view as plain data, with `views`, the views of the run, merged in.
+    Every value and view over `limit` bytes is replaced by its envelope. None
+    keeps every one."""
     plain = dump_plain(run)
-    for test in plain["tests"].values():
+    views = views_for_run(views, run=run)
+    for nodeid, test in plain["tests"].items():
         # A run saved before 0.3.0 can hold `raw_results`, the runner's own
         # reports. They are large, and no page shows them.
         test.pop("raw_results", None)
+        test_views = views.tests.get(nodeid) if views is not None else None
+        if test_views is None:
+            continue
+        for case_id, case_views in test_views.cases.items():
+            if case_id in test["cases"]:
+                _merge_case_views(test["cases"][case_id], case_views)
     if limit is None:
         return plain
     for nodeid, test in plain["tests"].items():
@@ -141,11 +178,20 @@ def build_run_view(run: RunRecord, *, limit: int | None = INLINE_VALUE_BYTES) ->
     return plain
 
 
-def dump_run_view_json(run: RunRecord, *, limit: int = INLINE_VALUE_BYTES) -> bytes:
+def dump_run_view_json(
+    run: RunRecord,
+    *,
+    views: RunViews | None = None,
+    limit: int = INLINE_VALUE_BYTES,
+) -> bytes:
     """`build_run_view` as JSON."""
-    return dump_plain_json(build_run_view(run, limit=limit))
+    return dump_plain_json(build_run_view(run, views=views, limit=limit))
 
 
-def dump_case_json(case: CaseRecord) -> bytes:
-    """One case whole, for the values the run view deferred."""
-    return dump_plain_json(dump_plain(case))
+def dump_case_json(case: CaseRecord, *, views: CaseViews | None = None) -> bytes:
+    """One case whole, with its `views` merged in, for the values and the views
+    the run view deferred."""
+    plain = dump_plain(case)
+    if views is not None:
+        _merge_case_views(plain, views)
+    return dump_plain_json(plain)

@@ -58,6 +58,7 @@ from evaltrack.repositories.files import (
     files_directory_of,
     read_files_from_directory,
 )
+from evaltrack.repositories.views import read_views_file
 
 # The dashboard is unauthenticated, so it binds loopback only.
 _UI_HOST = "127.0.0.1"
@@ -556,12 +557,17 @@ def _cmd_push(args: argparse.Namespace) -> int:
     if args.ref is not None:
         # Before the save, so an invalid name cannot leave an orphan run behind.
         target.repository.validate_ref_name(args.ref)
-    # The files first, so a pushed run never names a file that is not there.
+    views = read_views_file(run, run_file=args.run_file)
+    # The files and the views first, so a pushed run never names a file that is
+    # not there, and never lacks its views.
     files = copy_run_files(
         run,
         read=read_files_from_directory(files_directory_of(args.run_file)),
         destination=target.repository,
+        views=views,
     )
+    if views is not None:
+        target.repository.save_views(views)
     target.repository.save_run(run)
     if files.copied:
         print(f"pushed {len(files.copied)} file(s) of the run")
@@ -866,6 +872,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         config = load_config()
         target = None
         read_file = read_files_from_directory(files_directory_of(args.run_file))
+        views = read_views_file(subject, run_file=args.run_file)
     else:
         config = load_config()
         target = _open_target_repository(args, config=config)
@@ -876,12 +883,15 @@ def _cmd_report(args: argparse.Namespace) -> int:
             print(f"report: {exc}", file=sys.stderr)
             return 1
         read_file = target.repository.load_file
+        # Read from the repository with the rest of the report's data.
+        views = None
     data = collect_report_data(
         None if target is None else target.repository,
         subject,
         remote=_open_remote(config, run_source=target),
         via_ref=args.ref,
         pr_url_template=config.pr_url_template,
+        views=views,
     )
     if data.mainline_error is not None:
         # The page carries the same reason, for a reader who never sees stderr.

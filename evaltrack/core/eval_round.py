@@ -81,6 +81,8 @@ class RoundAttempt(BaseModel):
         views: How to show a field's value, keyed by the field's name. A field
             whose type has a registered renderer gets its view here unless one
             is given. Experimental.
+        result_views: How to show a result, keyed by the result's name.
+            Experimental.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, extra="forbid")
@@ -95,6 +97,7 @@ class RoundAttempt(BaseModel):
     errors: list[AttemptErrorRecord] = []
     details: dict[str, UserValue] = {}
     views: dict[str, View] = {}
+    result_views: dict[str, View] = {}
 
     @model_validator(mode="before")
     @classmethod

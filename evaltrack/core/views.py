@@ -2,8 +2,8 @@
 
 A renderer is a function that takes a value as the run stores it and returns a
 `View`: a short summary and a list of blocks. A block is data that the dashboard
-and the report know how to draw, so a renderer writes no HTML. The view is
-stored next to the value, never in its place.
+and the report know how to draw, so a renderer writes no HTML. The views of a
+run are stored beside the run, so a view never changes what the run records.
 
 The block format is experimental. It is outside what the README promises to keep
 stable, and can change between releases.

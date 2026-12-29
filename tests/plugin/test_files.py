@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 
 from evaltrack.core import views as view_registry
+from evaltrack.core.run_record import dump_run_json
 from evaltrack.repositories import open_repository
 
-from .helpers import make_eval_source, read_run, run_pytest
+from .helpers import make_eval_source, read_case_views, read_run, run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -121,6 +122,49 @@ def test_workers_hand_their_files_to_the_session_that_saves(
     assert open_repository(str(tmp_path / "repo")).load_file(_SHA) == _PNG
 
 
+_IMAGE_RENDERER = f"""\
+import evaltrack.views
+from evaltrack.views import blocks
+
+def render_image(value):
+    return evaltrack.views.View(blocks=[blocks.image({_PNG!r})])
+"""
+
+
+def test_a_file_that_only_a_view_names_is_stored(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    """A renderer can make an image that no value of the run holds."""
+    pytester.makepyfile(
+        test_x=make_eval_source(
+            preamble=_IMAGE_RENDERER,
+            marker='@pytest.mark.evaltrack(views={"output": render_image})',
+        )
+    )
+    repo_dir = tmp_path / "repo"
+    run_pytest(pytester, f"--evaltrack-repository={repo_dir}").assert_outcomes(passed=1)
+    repo = open_repository(str(repo_dir))
+    (summary,) = repo.list_runs()
+    run = repo.load_run(summary.id)
+    assert run is not None
+    assert _SHA not in dump_run_json(run).decode(), "no value of the run holds it"
+    assert repo.load_file(_SHA) == _PNG
+
+
+def test_a_file_that_only_a_view_names_travels_beside_a_run_file(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    pytester.makepyfile(
+        test_x=make_eval_source(
+            preamble=_IMAGE_RENDERER,
+            marker='@pytest.mark.evaltrack(views={"output": render_image})',
+        )
+    )
+    run_file = tmp_path / "run.json"
+    run_pytest(pytester, f"--evaltrack-run-file={run_file}").assert_outcomes(passed=1)
+    assert (tmp_path / "run.json.files" / _SHA).read_bytes() == _PNG
+
+
 _EVALUATOR_VIEW_CONFTEST = """\
 import evaltrack.views
 from evaltrack.views import blocks
@@ -161,7 +205,10 @@ def test_a_renderer_for_an_evaluator_gets_the_result_its_details_and_the_attempt
     attempt = case["attempts"][0]
     result = attempt["results"]["_Evaluator"]
     assert result["details"] == {"compared": ["x", "x"]}
-    assert result["view"] == {
+    assert "view" not in result, "the run itself holds no view"
+    views = read_case_views(run_file)
+    assert views is not None
+    assert views["attempts"][0]["results"]["_Evaluator"] == {
         "summary": "judge said True of x",
         "blocks": [
             {"type": "markdown", "text": "it matches"},

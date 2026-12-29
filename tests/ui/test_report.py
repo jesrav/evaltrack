@@ -12,6 +12,7 @@ from evaltrack.core.run_record import (
     RUN_SCHEMA_VERSION,
     RunRecord,
 )
+from evaltrack.core.run_views import RunViews
 from evaltrack.readback.mainline import NoRemote
 from evaltrack.report.page import (
     ReportData,
@@ -19,8 +20,9 @@ from evaltrack.report.page import (
     render_report,
 )
 from evaltrack.repositories import RunRepository
+from evaltrack.views import View
 
-from ..factories import make_attempt, make_round
+from ..factories import make_attempt, make_round, make_run_views
 from ..fakes import MemoryStore, RaisingStore
 from ..report_support import embedded_report_json, embedded_run, recorded_output
 from .conftest import make_recorded_run
@@ -313,3 +315,70 @@ def test_a_promoted_run_that_does_not_parse_is_left_out_of_the_history() -> None
     assert data.mainline_error is None
     assert data.history.reliability["test_x"]["test_case"].pooled_runs == 2
     assert data.baseline is not None and data.baseline.id == runs[2].id
+
+
+# --- the views of the runs ---
+
+
+def _input_views(run: RunRecord, summary: str) -> RunViews:
+    return make_run_views(
+        run.id,
+        nodeid="test_x",
+        case="test_case",
+        views={"inputs": View(summary=summary)},
+    )
+
+
+def test_the_report_reads_the_views_of_the_run_and_of_the_baseline() -> None:
+    remote = RunRepository(MemoryStore())
+    promoted = make_recorded_run(make_round(), commit="c0")
+    remote.save_views(_input_views(promoted, "theirs"))
+    remote.save_run(promoted)
+    remote.move_ref("baseline", promoted.id, commit="main-0")
+    local = RunRepository(MemoryStore())
+    viewed = make_recorded_run(make_round(), commit="pr")
+    local.save_views(_input_views(viewed, "mine"))
+    local.save_run(viewed)
+
+    data = collect_report_data(local, viewed, remote=remote)
+
+    assert data.run_views == _input_views(viewed, "mine")
+    assert data.baseline_views == _input_views(promoted, "theirs")
+
+
+def test_the_page_carries_each_view_next_to_what_it_shows(
+    report_template: Path,
+) -> None:
+    run = make_recorded_run(make_round(), commit="c1")
+    baseline = make_recorded_run(make_round(), commit="c0")
+    data = make_data(run, baseline=baseline).model_copy(
+        update={
+            "run_views": _input_views(run, "mine"),
+            "baseline_views": _input_views(baseline, "theirs"),
+        }
+    )
+
+    embedded = embedded_report_json(render_report(data))
+
+    case = embedded_run(embedded)["tests"]["test_x"]["cases"]["test_case"]
+    assert case["views"]["inputs"]["summary"] == "mine"
+    baseline_run = embedded["baseline"]
+    assert isinstance(baseline_run, dict)
+    theirs = baseline_run["tests"]["test_x"]["cases"]["test_case"]  # pyright: ignore[reportUnknownVariableType]
+    assert theirs["views"]["inputs"]["summary"] == "theirs"
+    assert "run_views" not in embedded and "baseline_views" not in embedded, (
+        "the views travel inside the runs, once"
+    )
+
+
+def test_views_that_cannot_be_read_leave_the_report_with_the_run() -> None:
+    store = MemoryStore()
+    repo = RunRepository(store)
+    run = make_recorded_run(make_round(), commit="c1")
+    repo.save_run(run)
+    store.write(b"{not json", f"views/{run.id}.json")
+
+    data = collect_report_data(repo, run, remote=NoRemote.NOT_CONFIGURED)
+
+    assert data.run.id == run.id
+    assert data.run_views is None

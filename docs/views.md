@@ -43,6 +43,19 @@ network.
 The pane shows the view first, and a **Raw** tab shows the value as stored. A comparison of two runs
 compares the stored values, so a view cannot hide a change.
 
+## Where a view is stored
+
+A view is made once, when the test runs. The views of a run are stored beside the run, not in it:
+
+- In a repository, as `views/{run id}.json`. Deleting the run deletes its views.
+- With `--evaltrack-run-file run.json`, in `run.json.views.json` beside the run file.
+  `evaltrack push` and `evaltrack report --run-file` read the views from there, so keep the two
+  files together, for example in the same CI artifact.
+
+The stored run holds the values and no view, so a view never changes what a run records. A run with
+no view stores no views. If the views of a run are missing or cannot be read, the dashboard and the
+report show the run without them. The run that the dashboard downloads is the run alone.
+
 ## Register a renderer
 
 There are two ways to register a renderer. Both do the same thing to a value, and they differ in
@@ -264,8 +277,9 @@ The renderer gets two values, both as the run stores them:
   `metadata`, `output` and `details`. Use it to show what the evaluator compared. This works for
   every eval runner, because it needs nothing from the evaluator.
 
-The view is stored on the result, and the pane shows it at the top of the result's card. Two
-registrations cannot claim the same evaluator. A renderer that raises gives no view, as for a value.
+The view is stored with the other views of the run, and the pane shows it at the top of the result's
+card. Two registrations cannot claim the same evaluator. A renderer that raises gives no view, as
+for a value.
 
 ### Details from the evaluator
 
@@ -294,9 +308,9 @@ sentence for a person.
 
 ## Large views
 
-A view is stored in the run, so a large view makes the run larger. The dashboard gets a view larger
-than 16 KB only when the pane of its case opens. A report shows such a view only when it is written
-with `evaltrack report --full`. In both, the table still shows the summary.
+A large view does not make the run larger, because the views are stored beside it. The dashboard
+gets a view larger than 16 KB only when the pane of its case opens. A report shows such a view only
+when it is written with `evaltrack report --full`. In both, the table still shows the summary.
 
 ---
 

@@ -2,6 +2,7 @@
 the project config, and how paging and multi-mount routing behave."""
 
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,11 +11,12 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from evaltrack.core.run_record import RUN_SCHEMA_VERSION, dump_run_json, parse_run_json
+from evaltrack.core.run_views import AttemptViews, RunViews, dump_run_views_json
 from evaltrack.repositories import RunRepository
 from evaltrack.ui.app import MountedRepository, create_app
 from evaltrack.views import View, blocks
 
-from ..factories import make_attempt, make_crash_round, make_round
+from ..factories import make_attempt, make_crash_round, make_round, make_run_views
 from ..fakes import MemoryStore
 from .conftest import (
     make_client,
@@ -571,10 +573,16 @@ def test_get_run_defers_a_large_input_too() -> None:
 
 
 def _save_run_with_input_view(repo: RunRepository, view: View) -> str:
-    attempt = make_attempt(inputs="q").model_copy(update={"views": {"inputs": view}})
-    run = make_recorded_run(make_round(attempts=[attempt]))
+    run = make_recorded_run(make_round(attempts=[make_attempt(inputs="q")]))
+    repo.save_views(_input_views(run.id, view))
     repo.save_run(run)
     return run.id
+
+
+def _input_views(
+    run_id: str, view: View, *, nodeid: str = "test_x", case: str = "test_case"
+) -> RunViews:
+    return make_run_views(run_id, nodeid=nodeid, case=case, views={"inputs": view})
 
 
 def test_get_run_keeps_a_small_view_inline() -> None:
@@ -607,6 +615,106 @@ def test_get_run_defers_a_large_view_and_keeps_its_summary() -> None:
     assert _get_case(data)["inputs"] == "q", "the small value itself stays inline"
     assert whole.status_code == 200, "the whole case must be fetchable"
     assert len(whole.json()["views"]["inputs"]["blocks"][0]["text"]) == 20_000
+
+
+def test_get_run_puts_the_views_of_an_attempt_and_a_result_next_to_them() -> None:
+    repo = RunRepository(MemoryStore())
+    run = make_recorded_run(make_round())
+    repo.save_run(run)
+    repo.save_views(
+        make_run_views(
+            run.id,
+            nodeid="test_x",
+            case="test_case",
+            attempts=[
+                AttemptViews(
+                    views={"output": View(summary="shown")},
+                    results={
+                        "quality": View(summary="why"),
+                        "no_such_result": View(summary="lost"),
+                    },
+                ),
+                AttemptViews(views={"output": View(summary="no such attempt")}),
+            ],
+        )
+    )
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run.id}").json()
+    (attempt,) = _get_case(data)["attempts"]
+    assert attempt["views"]["output"]["summary"] == "shown"
+    assert attempt["results"]["quality"]["view"]["summary"] == "why"
+    assert set(attempt["results"]) == {"quality", "passed"}
+
+
+def test_the_downloaded_run_is_the_run_alone() -> None:
+    store = MemoryStore()
+    repo = RunRepository(store)
+    run_id = _save_run_with_input_view(repo, View(summary="short"))
+    with make_repo_client(repo) as client:
+        downloaded = client.get(f"/api/repositories/main/runs/{run_id}/download")
+    assert downloaded.content == store.read(f"runs/{run_id}.json")
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param(b"{not json", id="corrupt"),
+        pytest.param(
+            b'{"views_schema_version": 999, "run_id": "x", "tests": {}}',
+            id="newer-schema",
+        ),
+    ],
+)
+def test_views_that_cannot_be_read_leave_the_run_readable(
+    stored: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = MemoryStore()
+    repo = RunRepository(store)
+    run = make_recorded_run(make_round())
+    repo.save_run(run)
+    store.write(stored, f"views/{run.id}.json")
+    with make_repo_client(repo) as client, caplog.at_level(logging.WARNING):
+        response = client.get(f"/api/repositories/main/runs/{run.id}")
+        whole = client.get(
+            f"/api/repositories/main/runs/{run.id}/cases",
+            params={"test": "test_x", "case": "test_case"},
+        )
+    assert response.status_code == 200
+    assert "views" not in _get_case(response.json())
+    assert whole.status_code == 200
+    assert "without its views" in caplog.text
+
+
+def test_views_of_a_test_or_a_case_the_run_does_not_have_are_left_out() -> None:
+    repo = RunRepository(MemoryStore())
+    run = make_recorded_run(make_round())
+    repo.save_run(run)
+    view = View(summary="stray")
+    stray_test = _input_views(run.id, view, nodeid="no_such_test")
+    stray_case = _input_views(run.id, view, case="no_such_case")
+    repo.save_views(
+        stray_test.model_copy(update={"tests": stray_test.tests | stray_case.tests})
+    )
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run.id}").json()
+    assert set(data["tests"]) == {"test_x"}
+    assert set(data["tests"]["test_x"]["cases"]) == {"test_case"}
+    assert "views" not in _get_case(data)
+
+
+def test_views_of_another_run_are_not_shown() -> None:
+    """Views are tied to their run by the id inside them, not only by where they
+    are stored."""
+    store = MemoryStore()
+    repo = RunRepository(store)
+    run = make_recorded_run(make_round())
+    other = make_recorded_run(make_round())
+    repo.save_run(run)
+    theirs = _input_views(other.id, View(summary="theirs"))
+    store.write(dump_run_views_json(theirs), f"views/{run.id}.json")
+    with make_repo_client(repo) as client:
+        data = client.get(f"/api/repositories/main/runs/{run.id}").json()
+    assert "views" not in _get_case(data)
 
 
 def test_get_run_defers_large_details_of_an_attempt() -> None:

@@ -14,7 +14,6 @@ from pydantic import (
 )
 
 from evaltrack.core.user_values import UserStr, UserValue
-from evaltrack.core.views import View
 
 
 class RunnerInfo(BaseModel):
@@ -69,8 +68,6 @@ class EvaluatorResult(BaseModel):
         evaluator: Which evaluator produced the value, and how it was configured.
         details: Runner-specific data about this result, stored as produced and
             never interpreted.
-        view: How to show the result, from the renderer registered for its
-            evaluator. None when there is none. Experimental.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, extra="allow")
@@ -83,7 +80,6 @@ class EvaluatorResult(BaseModel):
     reason: UserStr | None = None
     evaluator: EvaluatorInfo
     details: dict[str, UserValue] = {}
-    view: View | None = None
 
     @field_validator("value")
     @classmethod

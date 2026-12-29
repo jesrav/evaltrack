@@ -8,6 +8,7 @@ from pathlib import Path
 
 from evaltrack.core.files import is_sha256, iter_fingerprints
 from evaltrack.core.run_record import RunRecord, dump_plain
+from evaltrack.core.run_views import RunViews
 from evaltrack.repositories.repository import RunRepository
 
 FileReader = Callable[[str], bytes | None]
@@ -43,11 +44,15 @@ class FilesCopied:
     missing: tuple[StoredFile, ...] = ()
 
 
-def stored_files_of(run: RunRecord) -> list[StoredFile]:
-    """The files `run` says are stored, each once, in the order the run first
-    names them."""
+def stored_files_of(
+    run: RunRecord, *, views: RunViews | None = None
+) -> list[StoredFile]:
+    """The files `run` and its `views` say are stored, each once, in the order
+    they are first named. A view can name a file that no value of the run holds,
+    such as an image its renderer made."""
     seen: dict[str, StoredFile] = {}
-    for inner in iter_fingerprints(dump_plain(run)):
+    plain = [dump_plain(run), dump_plain(views) if views is not None else None]
+    for inner in iter_fingerprints(plain):
         if inner.get("stored") is True and inner["sha256"] not in seen:
             seen[inner["sha256"]] = StoredFile(inner["sha256"], inner["size"])
     return list(seen.values())
@@ -77,14 +82,18 @@ class DirectorySink:
 
 
 def copy_run_files_to_directory(
-    run: RunRecord, *, read: FileReader, directory: Path
+    run: RunRecord,
+    *,
+    read: FileReader,
+    directory: Path,
+    views: RunViews | None = None,
 ) -> FilesCopied:
-    """Write the files `run` says are stored into `directory`, each named by its
-    hash. This is how the files travel beside a run file."""
+    """Write the files `run` and its `views` say are stored into `directory`, each
+    named by its hash. This is how the files travel beside a run file."""
     sink = DirectorySink(directory)
     copied: list[StoredFile] = []
     missing: list[StoredFile] = []
-    for stored in stored_files_of(run):
+    for stored in stored_files_of(run, views=views):
         content = read(stored.sha256)
         if content is None:
             missing.append(stored)
@@ -115,15 +124,19 @@ def read_files_from_directory(directory: Path) -> FileReader:
 
 
 def copy_run_files(
-    run: RunRecord, *, read: FileReader, destination: RunRepository
+    run: RunRecord,
+    *,
+    read: FileReader,
+    destination: RunRepository,
+    views: RunViews | None = None,
 ) -> FilesCopied:
-    """Copy the files `run` says are stored into `destination`, except those it
-    already holds. A file the source does not have is skipped and reported.
+    """Copy the files `run` and its `views` say are stored into `destination`,
+    except those it already holds. A file the source does not have is skipped and reported.
 
     Raises:
         RepositoryUnavailableError: when the destination cannot serve a request.
     """
-    wanted = stored_files_of(run)
+    wanted = stored_files_of(run, views=views)
     if not wanted:
         return FilesCopied()
     held = set(destination.list_files())

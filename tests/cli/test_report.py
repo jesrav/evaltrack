@@ -4,6 +4,7 @@ import base64
 import hashlib
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -500,3 +501,107 @@ def test_push_warns_when_the_files_of_the_run_are_gone(
     result = run_cli(["push", "--run-file", str(run_file), "--repository", url])
     assert result.code == 0, "the run is still worth saving"
     assert "2 file(s) of the run are not in" in result.err
+
+
+# --- the views of a run ---
+
+_VIEW_RENDERER = f"""\
+import evaltrack.views
+from evaltrack.views import blocks
+
+def render_output(value):
+    return evaltrack.views.View(
+        summary="shown " + value, blocks=[blocks.image({_PNG!r})]
+    )
+"""
+
+
+def _run_tests_that_record_a_view(tmp_path: Path, pytester: pytest.Pytester) -> Path:
+    """A run file from a real session with a view of the output beside it. The
+    view holds an image that no value of the run holds."""
+    pytester.makepyfile(
+        test_x=make_eval_source(
+            preamble=_VIEW_RENDERER,
+            marker='@pytest.mark.evaltrack(views={"output": render_output})',
+        )
+    )
+    run_file = tmp_path / "run.json"
+    run_pytest(pytester, f"--evaltrack-run-file={run_file}").assert_outcomes(passed=1)
+    return run_file
+
+
+def _reported_attempt(output: Path) -> Any:
+    run = embedded_run(embedded_report_json(output.read_text(encoding="utf-8")))
+    return run["tests"]["test_x.py::test_eval"]["cases"]["c"]["attempts"][0]
+
+
+def test_push_carries_the_views_of_a_run_file_into_the_repository(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_a_view(tmp_path, pytester)
+    url = str(tmp_path / "repo")
+    result = run_cli(["push", "--run-file", str(run_file), "--repository", url])
+    assert result.code == 0, result.err
+    repo = open_repository(url)
+    (summary,) = repo.list_runs()
+    views = repo.load_views(summary.id)
+    assert views is not None
+    attempt = views.tests["test_x.py::test_eval"].cases["c"].attempts[0]
+    assert attempt.views["output"].summary == "shown x"
+    assert repo.load_file(_sha(_PNG)) == _PNG, "a file that only the view names"
+
+
+def test_push_of_a_run_file_whose_views_do_not_parse_saves_the_run(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_a_view(tmp_path, pytester)
+    (tmp_path / "run.json.views.json").write_bytes(b"{not json")
+    url = str(tmp_path / "repo")
+    result = run_cli(["push", "--run-file", str(run_file), "--repository", url])
+    assert result.code == 0, "the run is still worth saving"
+    repo = open_repository(url)
+    (summary,) = repo.list_runs()
+    assert repo.load_views(summary.id) is None
+
+
+def test_report_of_a_run_file_shows_the_views_beside_it(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_a_view(tmp_path, pytester)
+    output = tmp_path / "run.html"
+    result = run_cli(["report", "--run-file", str(run_file), "--output", str(output)])
+    assert result.code == 0, result.err
+    assert _reported_attempt(output)["views"]["output"]["summary"] == "shown x"
+    files = embedded_report_json(output.read_text(encoding="utf-8"))["files"]
+    assert isinstance(files, dict)
+    assert set(files) == {_sha(_PNG)}, "the image of the view is embedded"
+
+
+def test_report_of_a_run_in_a_repository_shows_its_views(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_a_view(tmp_path, pytester)
+    url = str(tmp_path / "repo")
+    pushed = run_cli(
+        ["push", "--run-file", str(run_file), "--repository", url, "--ref", "pr/1"]
+    )
+    assert pushed.code == 0, pushed.err
+    output = tmp_path / "run.html"
+    result = run_cli(
+        ["report", "--ref", "pr/1", "--repository", url, "--output", str(output)]
+    )
+    assert result.code == 0, result.err
+    assert _reported_attempt(output)["views"]["output"]["summary"] == "shown x"
+
+
+def test_report_of_a_run_file_whose_views_do_not_parse_shows_the_run(
+    tmp_path: Path, pytester: pytest.Pytester
+) -> None:
+    run_file = _run_tests_that_record_a_view(tmp_path, pytester)
+    (tmp_path / "run.json.views.json").write_bytes(b"{not json")
+    output = tmp_path / "run.html"
+    result = run_cli(["report", "--run-file", str(run_file), "--output", str(output)])
+    assert result.code == 0, result.err
+    attempt = _reported_attempt(output)
+    assert attempt["output"] == "x"
+    assert "views" not in attempt

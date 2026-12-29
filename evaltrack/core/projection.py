@@ -29,6 +29,7 @@ from evaltrack.core.run_record import (
     CaseOutcome,
     CaseRecord,
 )
+from evaltrack.core.run_views import AttemptViews, CaseViews
 from evaltrack.core.views import ATTEMPT_VIEW_FIELDS, CASE_VIEW_FIELDS, View
 
 
@@ -74,21 +75,26 @@ def _build_case_attempt(
         task_duration=attempt.task_duration,
         errors=[_bounded(e) for e in attempt.errors],
         details=attempt.details,
-        views=_pick_views(attempt, ATTEMPT_VIEW_FIELDS),
     )
+
+
+def _group_attempts(rounds: list[EvalRound]) -> dict[str, list[RoundAttempt]]:
+    """Every attempt at each case across rounds, earliest first, keyed by case id
+    in first-seen order."""
+    by_case: dict[str, list[RoundAttempt]] = {}
+    for eval_round in rounds:
+        for case_id, attempts in group_by_case_id(eval_round.attempts).items():
+            by_case.setdefault(case_id, []).extend(attempts)
+    return by_case
 
 
 def _collect_case_attempts(
     rounds: list[EvalRound],
 ) -> dict[str, _CaseAttempts]:
-    """Every attempt at each case across rounds, earliest first, keyed by case id in
-    first-seen order."""
-    by_case: dict[str, _CaseAttempts] = {}
-    for eval_round in rounds:
-        for case_id, attempts in group_by_case_id(eval_round.attempts).items():
-            case = by_case.setdefault(case_id, _CaseAttempts(attempts[0]))
-            case.attempts.extend(_build_case_attempt(a) for a in attempts)
-    return by_case
+    return {
+        case_id: _CaseAttempts(attempts[0], [_build_case_attempt(a) for a in attempts])
+        for case_id, attempts in _group_attempts(rounds).items()
+    }
 
 
 def _derive_case_outcome(attempts: list[AttemptRecord], *, repeats: int) -> CaseOutcome:
@@ -108,7 +114,6 @@ def _build_case_record(case: _CaseAttempts, *, repeats: int) -> CaseRecord:
         inputs=first.inputs,
         expected_output=first.expected_output,
         metadata=first.metadata,
-        views=_pick_views(first, CASE_VIEW_FIELDS),
         attempts=attempts,
         passed_attempts=sum(a.outcome == "passed" for a in clean),
         clean_attempts=len(clean),
@@ -129,3 +134,29 @@ def build_case_records(
         case_id: _build_case_record(case, repeats=repeats)
         for case_id, case in _collect_case_attempts(rounds).items()
     }
+
+
+def build_case_views(rounds: list[EvalRound]) -> dict[str, CaseViews]:
+    """The views of one test's rounds, keyed by case id, for the cases that
+    `build_case_records` makes of the same rounds. A case with no view has no
+    entry. A case that has one lists every attempt, so that an attempt's views
+    are found by its place."""
+    by_case: dict[str, CaseViews] = {}
+    for case_id, attempts in _group_attempts(rounds).items():
+        views = CaseViews(
+            views=_pick_views(attempts[0], CASE_VIEW_FIELDS),
+            attempts=[
+                AttemptViews(
+                    views=_pick_views(attempt, ATTEMPT_VIEW_FIELDS),
+                    results={
+                        name: view
+                        for name, view in attempt.result_views.items()
+                        if name in attempt.results
+                    },
+                )
+                for attempt in attempts
+            ],
+        )
+        if not views.empty:
+            by_case[case_id] = views
+    return by_case

@@ -6,12 +6,17 @@ can tell this one by `runs/` existing with no stamp.
 
     runs/{id}.json                 RunRecord
     summaries/{id}.json            list-cheap RunSummary sidecar (derived)
+    views/{id}.json                the views of the run, when it has any
     refs/{name}.log.jsonl          append-only reflog. Its last entry is the
                                    ref's current target (no separate pointer)
     files/{sha256}                 the content of a file a run holds, by its hash
 
 A file is kept once, whichever runs hold it, and deleting a run leaves its
 files, since another run can hold them.
+
+The views of a run are how renderers chose to show its values. They are kept
+apart from the run, which stays the record of what the eval produced, and they
+are deleted with it.
 
 The sidecar exists so `list_runs` never reads a run body. A missing sidecar
 is re-projected from the run on demand.
@@ -52,10 +57,16 @@ from evaltrack.core.run_record import (
     ensure_run_id,
     parse_run_json,
 )
+from evaltrack.core.run_views import (
+    RunViews,
+    dump_run_views_json,
+    parse_run_views_json,
+)
 from evaltrack.repositories.store import ObjectNotFoundError, ObjectStore
 
 _RUNS_PREFIX = "runs/"
 _SUMMARIES_PREFIX = "summaries/"
+_VIEWS_PREFIX = "views/"
 _REFS_PREFIX = "refs/"
 _REFLOG_SUFFIX = ".log.jsonl"
 _FILES_PREFIX = "files/"
@@ -154,6 +165,10 @@ def _build_summary_path(run_id: str) -> str:
     # Under their own prefix, so a reader listing `runs/*.json` never mistakes a
     # sidecar for a run.
     return f"{_SUMMARIES_PREFIX}{ensure_run_id(run_id)}.json"
+
+
+def _build_views_path(run_id: str) -> str:
+    return f"{_VIEWS_PREFIX}{ensure_run_id(run_id)}.json"
 
 
 def _build_reflog_path(name: str) -> str:
@@ -298,12 +313,14 @@ class RunRepository:
         reaches the run, so a delete here can leave a ref that points at nothing.
         `delete_run_if_unreferenced` is the way to remove a run.
         """
-        # Sidecar first, so a crash between the two leaves a run body the
-        # listing heals, not a sidecar nothing lists or collects.
-        try:
-            self._store.delete(_build_summary_path(run_id))
-        except ObjectNotFoundError:
-            pass
+        # The sidecar and the views first, so a crash before the last delete
+        # leaves a run body the listing heals, not objects nothing lists or
+        # collects.
+        for path in (_build_summary_path(run_id), _build_views_path(run_id)):
+            try:
+                self._store.delete(path)
+            except ObjectNotFoundError:
+                pass
         try:
             self._store.delete(_build_run_path(run_id))
         except ObjectNotFoundError:
@@ -334,6 +351,38 @@ class RunRepository:
             run = self.load_run(run_id)
             return RunSummary.from_run(run) if run is not None else None
         return summary
+
+    # --- views ---
+
+    def save_views(self, views: RunViews) -> None:
+        """Save the views of a run, beside the run and under its id. Save them
+        before the run, so that a saved run never lacks its views.
+
+        Raises:
+            RepositoryUnavailableError: when the storage cannot serve the write.
+        """
+        self._store.write(dump_run_views_json(views), _build_views_path(views.run_id))
+
+    def load_views(self, run_id: str) -> RunViews | None:
+        """The views of one run, or `None` when it has none.
+
+        Raises:
+            CorruptRecordError: when the stored views do not parse.
+            UnsupportedSchemaError: when they were stored under a schema this
+                version does not read.
+        """
+        path = _build_views_path(run_id)
+        try:
+            data = self._store.read(path)
+        except ObjectNotFoundError:
+            return None
+        try:
+            return parse_run_views_json(data)
+        except ValidationError as exc:
+            raise CorruptRecordError(
+                f"unreadable views of run {run_id}: {path} does not parse as "
+                f"the views of a run ({exc})"
+            ) from exc
 
     # --- files ---
 

@@ -13,7 +13,8 @@ already points at the run. See
 
 The [files](./outputs.md#files) of the run are pushed with it, from the directory beside the run
 file. If that directory is gone, the run is still pushed, and a warning says how many files are
-missing.
+missing. The [views](./views.md#where-a-view-is-stored) of the run are pushed with it too, from
+`<run file>.views.json`. If that file is gone, the run is pushed without views.
 
 ## evaltrack promote
 
@@ -87,6 +88,8 @@ evaltrack report --ref pr/482 --output evaltrack-report.html
 
 To report a run that is not in a repository, name its run file with `--run-file`. For example, CI
 can report the file that `pytest --evaltrack-run-file` wrote. The page then does not list any refs.
+It shows the [views](./views.md#where-a-view-is-stored) and the [files](./outputs.md#files) that are
+beside the run file.
 
 The page also shows the run's history over the remote's [`baseline`][baseline], and **Compare to
 mainline** against the run that `baseline` points at. Both come from the remote, whichever

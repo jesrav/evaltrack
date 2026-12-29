@@ -1,4 +1,4 @@
-"""A value of a registered type gets a view, stored next to the value.
+"""A value of a registered type gets a view, kept next to the value.
 
 Registration is process-wide, so every test here works on its own copy of it.
 """
@@ -14,12 +14,7 @@ import evaltrack.views
 from evaltrack.core import converters as converter_registry
 from evaltrack.core import views as registry
 from evaltrack.core.eval_round import RoundAttempt
-from evaltrack.core.projection import build_case_records
-from evaltrack.core.recorder import EvalRecorder
-from evaltrack.core.run_record import RunRecord, dump_run_json, parse_run_json
 from evaltrack.views import View, blocks
-
-from ..factories import make_round
 
 TICKET = "tests.core.test_views.Ticket"
 
@@ -46,12 +41,6 @@ def _own_registries(  # pyright: ignore[reportUnusedFunction]
         "_registry",
         dict(converter_registry._registry),  # pyright: ignore[reportPrivateUsage]
     )
-
-
-def _record(attempt: RoundAttempt) -> RunRecord:
-    recorder = EvalRecorder()
-    recorder.add_round("t", make_round(attempts=[attempt]))
-    return recorder.to_run_record()
 
 
 def _render_ticket(ticket: Any) -> View:
@@ -177,41 +166,6 @@ def test_registering_under_the_same_name_replaces_the_renderer() -> None:
     )
     attempt = RoundAttempt(case_id="c", inputs=Ticket(1, "Bo"))
     assert attempt.views["inputs"].summary == "new"
-
-
-def test_a_case_keeps_the_views_of_its_own_fields_and_an_attempt_its_output() -> None:
-    evaltrack.views.register("ticket", native_types=(TICKET,), render=_render_ticket)
-    attempts = [
-        RoundAttempt(case_id="c", inputs=Ticket(1, "Bo"), output=Ticket(n, "Bo"))
-        for n in (2, 3)
-    ]
-    case = build_case_records([make_round(attempts=attempts)])["c"]
-    assert set(case.views) == {"inputs"}, "the input's view is stored once per case"
-    assert [a.views["output"].summary for a in case.attempts] == ["#2", "#3"]
-
-
-def test_views_survive_a_stored_run_round_trip() -> None:
-    evaltrack.views.register("ticket", native_types=(TICKET,), render=_render_ticket)
-    attempt = RoundAttempt(case_id="c", inputs=Ticket(1, "Bo"), output="ok")
-    run = _record(attempt)
-    loaded = parse_run_json(dump_run_json(run))
-    assert loaded == run
-    case = next(iter(loaded.tests.values())).cases["c"]
-    assert case.views["inputs"].summary == "#1"
-    assert case.inputs == {"id": 1, "customer": "Bo"}
-
-
-def test_a_run_holding_an_unknown_block_type_still_loads() -> None:
-    """A newer evaltrack can add a block type, and its runs must open here."""
-    view = View.model_validate(
-        {"blocks": [{"type": "hologram", "depth": 3}], "added_later": True}
-    )
-    attempt = RoundAttempt(case_id="c", inputs="x", views={"inputs": view})
-    run = _record(attempt)
-    loaded = parse_run_json(dump_run_json(run))
-    stored = next(iter(loaded.tests.values())).cases["c"].views["inputs"]
-    assert stored.blocks == [{"type": "hologram", "depth": 3}]
-    assert stored.model_extra == {"added_later": True}
 
 
 def test_bytes_in_a_block_are_fingerprinted_like_any_stored_value() -> None:

@@ -129,6 +129,16 @@ def read_run(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text())
 
 
+def read_case_views(run_file: Path, *, case: str = "c") -> dict[str, Any] | None:
+    """The stored views of one case of `test_x.py::test_eval`, from the file
+    beside `run_file`. None when the run stored no view of the case."""
+    views_file = run_file.with_name(run_file.name + ".views.json")
+    if not views_file.exists():
+        return None
+    tests = json.loads(views_file.read_text())["tests"]
+    return tests.get("test_x.py::test_eval", {"cases": {}})["cases"].get(case)
+
+
 def read_stored_attempts(case: dict[str, Any]) -> list[dict[str, Any]]:
     """A stored case's attempts, earliest first."""
     return list(case["attempts"])

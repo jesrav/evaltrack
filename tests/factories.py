@@ -48,6 +48,8 @@ from evaltrack.core.run_record import (
     RecordedTest,
     RunRecord,
 )
+from evaltrack.core.run_views import AttemptViews, CaseViews, RunViews, TestViews
+from evaltrack.core.views import View
 from evaltrack.translators.pydantic_evals import TRANSLATOR
 
 # A pinned version for a hand-built `RunRecord`, whose `recorded_by` is required.
@@ -310,6 +312,25 @@ def make_case_run(
                     eval_version=eval_version,
                     reliability_target=reliability_target,
                 ),
+            )
+        },
+    )
+
+
+def make_run_views(
+    run_id: str,
+    *,
+    nodeid: str = "t",
+    case: str = "c",
+    views: dict[str, View] | None = None,
+    attempts: list[AttemptViews] | None = None,
+) -> RunViews:
+    """The stored views of a run, holding those of one case of one test."""
+    return RunViews(
+        run_id=run_id,
+        tests={
+            nodeid: TestViews(
+                cases={case: CaseViews(views=views or {}, attempts=attempts or [])}
             )
         },
     )

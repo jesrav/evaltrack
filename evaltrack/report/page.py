@@ -16,6 +16,7 @@ from evaltrack.core.errors import CorruptRecordError, RepositoryUnavailableError
 from evaltrack.core.files import INLINE_IMAGE_TYPES, iter_fingerprints, sniff_media_type
 from evaltrack.core.refs import BASELINE_REF, Ref
 from evaltrack.core.run_record import RunRecord, dump_plain, dump_plain_json
+from evaltrack.core.run_views import RunViews
 from evaltrack.readback.mainline import (
     NoRemote,
     baseline_run_for,
@@ -27,6 +28,7 @@ from evaltrack.readback.refs import refs_pointing_at
 from evaltrack.readback.run_view import INLINE_VALUE_BYTES, build_run_view
 from evaltrack.repositories import RunRepository
 from evaltrack.repositories.files import FileReader
+from evaltrack.repositories.views import load_readable_views
 
 _logger = logging.getLogger(__name__)
 
@@ -50,11 +52,16 @@ class ReportData(BaseModel):
     from the mainline. `baseline` is the run that the `baseline` ref points at, or None
     when there is no such run or it is the run itself. When the mainline was not read,
     `mainline_error` says why in a few fixed words, and those three are empty.
+
+    `run_views` and `baseline_views` are the views of the two runs. The page gets
+    them inside each run, not as fields of their own.
     """
 
     run: RunRecord
+    run_views: RunViews | None = None
     via_ref: str | None = None
     baseline: RunRecord | None = None
+    baseline_views: RunViews | None = None
     refs: list[Ref] = []
     history: RunHistory = RunHistory()
     mainline: MainlineEntry | None = None
@@ -81,6 +88,7 @@ class _MainlineView:
     history: RunHistory = field(default_factory=RunHistory)
     entry: MainlineEntry | None = None
     baseline: RunRecord | None = None
+    baseline_views: RunViews | None = None
     error: str | None = None
 
 
@@ -91,10 +99,14 @@ def _read_mainline(remote: RunRepository | NoRemote, run: RunRecord) -> _Mainlin
         # One read of the reflog serves all three. On a blob store each read
         # is a round trip.
         reflog = list(remote.get_reflog(BASELINE_REF))
+        baseline = baseline_run_for(remote, reflog, run_id=run.id)
         return _MainlineView(
             history=run_history_over(remote, reflog, viewed_run=run),
             entry=mainline_entry_for(reflog, run.id),
-            baseline=baseline_run_for(remote, reflog, run_id=run.id),
+            baseline=baseline,
+            baseline_views=(
+                load_readable_views(remote, baseline) if baseline is not None else None
+            ),
         )
     except RepositoryUnavailableError as exc:
         # The detail stays out of the page, which is handed around.
@@ -112,10 +124,12 @@ def collect_report_data(
     remote: RunRepository | NoRemote,
     via_ref: str | None = None,
     pr_url_template: PrUrlTemplate | None = None,
+    views: RunViews | None = None,
 ) -> ReportData:
     """The data of a report for `run`, which `repository` holds. With no `repository`,
-    the report lists no refs. The report is the run and what the mainline on `remote`
-    says about it. That is the history, where the run landed
+    the report lists no refs. `views` are the views of `run`, for a caller that has
+    them. Without them they are read from `repository`. The report is the run and
+    what the mainline on `remote` says about it. That is the history, where the run landed
     on the mainline, and the `baseline` run to compare against. `via_ref` is the ref
     that named the run.
 
@@ -124,10 +138,14 @@ def collect_report_data(
     promoted run this evaltrack cannot read is left out of the history.
     """
     mainline = _read_mainline(remote, run)
+    if views is None and repository is not None:
+        views = load_readable_views(repository, run)
     return ReportData(
         run=run,
+        run_views=views,
         via_ref=via_ref,
         baseline=mainline.baseline,
+        baseline_views=mainline.baseline_views,
         refs=[] if repository is None else refs_pointing_at(repository, run.id),
         history=mainline.history,
         mainline=mainline.entry,
@@ -213,9 +231,9 @@ def _dump_report_json(
     run stays small."""
     # The runs are dumped once, as their views, and not also whole.
     runs: dict[str, Any] = {
-        "run": build_run_view(data.run, limit=inline_limit),
+        "run": build_run_view(data.run, views=data.run_views, limit=inline_limit),
         "baseline": (
-            build_run_view(data.baseline, limit=inline_limit)
+            build_run_view(data.baseline, views=data.baseline_views, limit=inline_limit)
             if data.baseline is not None
             else None
         ),
@@ -227,7 +245,7 @@ def _dump_report_json(
         if read_file is not None
         else {}
     )
-    rest = dump_plain(data, exclude=set(runs))
+    rest = dump_plain(data, exclude={*runs, "run_views", "baseline_views"})
     return dump_plain_json(runs | rest | {"files": files}).decode()
 
 

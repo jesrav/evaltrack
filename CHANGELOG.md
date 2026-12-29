@@ -20,9 +20,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   report show a stored value: a summary for the table cell, and blocks (markdown, key-value pairs, a
   table, code, a conversation) for the pane. Register one for a type with
   `evaltrack.views.register`, or for one field of one test with the marker's new `views=` kwarg. The
-  view is stored next to the value in a new `views` field on each case and attempt, and the value
-  itself is stored as before. The block format is outside the compatibility promise and can change
-  between releases. See [Custom views](https://evaltrack.jesravnbol.dk/latest/views/).
+  views of a run are stored beside the run, in `views/{run id}.json` in a repository and in
+  `<run file>.views.json` beside a run file, and the run itself is stored as before. The block
+  format is outside the compatibility promise and can change between releases. See
+  [Custom views](https://evaltrack.jesravnbol.dk/latest/views/).
 - A converter can return `evaltrack.converters.Converted` to store part of an output in the details
   of the attempt, apart from the output. The dashboard gets large details only when a pane needs
   them, as it does a large output.
@@ -37,7 +38,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Experimental: the `image` and `file` blocks, which show a file of the run in a custom view.
 - Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
   the evaluators it names. The renderer gets the result and the attempt it judges. The view is
-  stored on the result and shown in its card.
+  stored with the other views of the run and shown in the result's card.
 - A table cell or a `key_value` value can be a badge, to colour a short status.
 - A section of the case pane, such as the output, closes and opens with a click on its heading. The
   dashboard remembers the choice, and a section opened from a cell in the table stays open.

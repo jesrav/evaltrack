@@ -74,8 +74,10 @@ def build_runs_router(
     def get_run(slug: str, run_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
         # Returned as bytes. A returned model makes FastAPI serialize the run a
         # second time.
+        run = load_run_or_404(slug, run_id)
+        views = run_cache.load_views(slug, repo=resolve(slug), run=run)
         return Response(
-            content=dump_run_view_json(load_run_or_404(slug, run_id)),
+            content=dump_run_view_json(run, views=views),
             media_type="application/json",
         )
 
@@ -85,8 +87,17 @@ def build_runs_router(
     ) -> Response:
         """One case, whole. The test and the case are query parameters, because
         a nodeid contains `::` and `/`."""
-        record = _load_case_or_404(load_run_or_404(slug, run_id), test=test, case=case)
-        return Response(content=dump_case_json(record), media_type="application/json")
+        run = load_run_or_404(slug, run_id)
+        record = _load_case_or_404(run, test=test, case=case)
+        views = run_cache.load_views(slug, repo=resolve(slug), run=run)
+        test_views = views.tests.get(test) if views is not None else None
+        return Response(
+            content=dump_case_json(
+                record,
+                views=test_views.cases.get(case) if test_views is not None else None,
+            ),
+            media_type="application/json",
+        )
 
     @router.get("/{run_id}/mainline")
     def get_run_mainline(  # pyright: ignore[reportUnusedFunction]

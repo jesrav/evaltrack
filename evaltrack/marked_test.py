@@ -290,19 +290,19 @@ def _apply_evaluator_views(eval_round: EvalRound) -> EvalRound:
     rendered = False
     for attempt in eval_round.attempts:
         stored_attempt = _stored_once(attempt)
-        results = dict(attempt.results)
+        result_views = dict(attempt.result_views)
         for key, result in attempt.results.items():
-            if result.view is not None:
+            if key in result_views:
                 continue
             view = render_evaluator_result(
-                to_stored_form(dump_plain(result, exclude={"view"})),
+                to_stored_form(dump_plain(result)),
                 evaluator=result.evaluator.name,
                 attempt=stored_attempt,
             )
             if view is not None:
-                results[key] = result.model_copy(update={"view": view})
+                result_views[key] = view
                 rendered = True
-        attempts.append(attempt.model_copy(update={"results": results}))
+        attempts.append(attempt.model_copy(update={"result_views": result_views}))
     if not rendered:
         return eval_round
     return eval_round.model_copy(update={"attempts": attempts})

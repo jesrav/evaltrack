@@ -12,14 +12,14 @@ from .conftest import make_recorded_run, make_repo_client
 
 
 class CountingStore(MemoryStore):
-    """Counts the reads of each stored run body."""
+    """Counts the reads of each stored run body and of each run's views."""
 
     def __init__(self) -> None:
         super().__init__()
         self.run_reads: Counter[str] = Counter()
 
     def read(self, path: str) -> bytes:
-        if path.startswith("runs/"):
+        if path.startswith(("runs/", "views/")):
             self.run_reads[path] += 1
         return super().read(path)
 
@@ -44,6 +44,9 @@ def test_a_run_and_its_panes_read_the_stored_run_once() -> None:
             assert r.status_code == 200
         assert client.get(f"{base}/download").status_code == 200
     assert store.run_reads[f"runs/{run.id}.json"] == 1
+    assert store.run_reads[f"views/{run.id}.json"] == 1, (
+        "the views are kept with the run"
+    )
 
 
 def test_a_deleted_run_is_not_served_from_the_cache() -> None:
