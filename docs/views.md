@@ -144,34 +144,7 @@ as a name with a link to download it, because a page must never run what a file 
 content is not stored is shown by its fingerprint. See [Files](./outputs.md#files) for when the
 content is stored.
 
-## Pydantic AI agents
-
-A task can return the whole result of a Pydantic AI agent, an `AgentRunResult`. evaltrack then
-stores only the final answer, because the messages of the run are in private fields. One call in a
-`conftest.py` stores and shows the steps of the run too:
-
-```python
-import evaltrack.integrations.pydantic_ai as pai
-
-pai.record_agent_runs()
-```
-
-The call registers a converter and a renderer for `AgentRunResult`:
-
-- The stored output does not change. It is the final answer, so it stays small.
-- The details of the attempt get the steps of the run under `agent_run`: the prompts, the text and
-  the thinking of the model, each tool call with its arguments, each tool result and each retry. The
-  first step of each model call has the tokens of the call.
-- The pane of the case gets a **Details** section with a timeline of the steps. The system prompt is
-  the first step and starts folded.
-
-A tool result can be a whole document. A tool result longer than 4000 characters is cut, and the
-step says how many characters are not stored. Change the limit with
-`pai.record_agent_runs(max_tool_result_chars=...)`.
-
-What is stored under `agent_run` is experimental, like the block format.
-
-### A view of the details
+## A view of the details
 
 To show a part of the output that a
 [converter sets apart](./outputs.md#store-part-of-an-output-in-the-details), give
@@ -185,6 +158,78 @@ evaltrack.views.register(
     render_details=render_trace,
 )
 ```
+
+### Recipe: the steps of a Pydantic AI agent
+
+A task can return the whole result of a Pydantic AI agent, an `AgentRunResult`. evaltrack then
+stores only the final answer, because the messages of the run are in private fields. A converter and
+a renderer in a `conftest.py` store the steps of the run in the details and show them as a timeline:
+
+```python
+from typing import Any
+
+import evaltrack.converters
+import evaltrack.views
+from evaltrack.converters import Converted
+from evaltrack.views import View, blocks
+
+AGENT_RUN_RESULT = ("pydantic_ai.run.AgentRunResult",)
+
+# The kind of step that each kind of message part is shown as.
+STEP_KINDS = {
+    "system-prompt": "system",
+    "user-prompt": "user",
+    "text": "model",
+    "thinking": "thinking",
+    "tool-call": "tool_call",
+    "tool-return": "tool_result",
+    "retry-prompt": "retry",
+}
+
+
+def convert_agent_run(result: Any) -> Converted:
+    steps = [
+        {
+            "kind": STEP_KINDS.get(part.part_kind, part.part_kind),
+            "tool": getattr(part, "tool_name", None),
+            "content": part.args if part.part_kind == "tool-call" else part.content,
+        }
+        for message in result.all_messages()
+        for part in message.parts
+    ]
+    return Converted(value={"output": result.output}, details={"agent_run": steps})
+
+
+def render_agent_run(details: dict[str, Any]) -> View:
+    steps = details["agent_run"]
+    tool_calls = sum(step["kind"] == "tool_call" for step in steps)
+    return View(
+        summary=f"tool calls: {tool_calls}",
+        blocks=[
+            blocks.steps(
+                blocks.step(
+                    step["kind"],
+                    title=step["tool"] or step["kind"],
+                    blocks=[blocks.code(str(step["content"]))],
+                    # The system prompt is the same for every case.
+                    collapsed=step["kind"] == "system",
+                )
+                for step in steps
+            )
+        ],
+    )
+
+
+evaltrack.converters.register(
+    "agent-run", native_types=AGENT_RUN_RESULT, convert=convert_agent_run
+)
+evaltrack.views.register(
+    "agent-run", native_types=AGENT_RUN_RESULT, render_details=render_agent_run
+)
+```
+
+The stored output stays the final answer, so it stays small. A tool result can be a whole document,
+so cut a long one in the converter before it is stored.
 
 ## A view of an evaluator's result
 

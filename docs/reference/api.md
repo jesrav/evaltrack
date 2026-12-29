@@ -37,5 +37,3 @@ See [Custom views](../views.md).
 ::: evaltrack.views.View
 
 ::: evaltrack.views.blocks
-
-::: evaltrack.integrations.pydantic_ai.record_agent_runs

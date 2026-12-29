@@ -23,9 +23,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   view is stored next to the value in a new `views` field on each case and attempt, and the value
   itself is stored as before. The block format is outside the compatibility promise and can change
   between releases. See [Custom views](https://evaltrack.jesravnbol.dk/latest/views/).
-- Experimental: `evaltrack.integrations.pydantic_ai.record_agent_runs()`, which stores the steps of
-  a Pydantic AI agent run (prompts, model text, tool calls, tool results, retries, tokens) and shows
-  them as a timeline. The stored output stays the final answer.
 - A converter can return `evaltrack.converters.Converted` to store part of an output in the details
   of the attempt, apart from the output. The dashboard gets large details only when a pane needs
   them, as it does a large output.

@@ -152,31 +152,3 @@ def test_views_for_an_unknown_field_abort_the_session(
     result = run_pytest(pytester)
     assert result.ret != 0, "a misspelled field must not pass silently"
     result.stderr.fnmatch_lines(["*views.input*"])
-
-
-_AGENT = """\
-from pydantic_ai import Agent
-from pydantic_ai.models.test import TestModel
-
-_agent = Agent(TestModel(), system_prompt="Answer briefly.")
-
-@_agent.tool_plain
-def weather(city: str) -> str:
-    return "sunny"
-"""
-
-
-def test_record_agent_runs_stores_the_steps_of_an_agent_a_task_returns(
-    pytester: pytest.Pytester, tmp_path: Path
-) -> None:
-    pytester.makeconftest(
-        "import evaltrack.integrations.pydantic_ai as pai\n\npai.record_agent_runs()\n"
-    )
-    pytester.makepyfile(
-        test_x=make_eval_source(preamble=_AGENT, task="return await _agent.run(x)")
-    )
-    attempt = _run_case(pytester, tmp_path)["attempts"][0]
-    assert set(attempt["output"]) == {"output"}, "the output is the answer alone"
-    kinds = [step["kind"] for step in attempt["details"]["agent_run"]["steps"]]
-    assert kinds == ["system", "user", "tool_call", "tool_result", "model"]
-    assert attempt["views"]["details"]["summary"] == "1 tool call"
