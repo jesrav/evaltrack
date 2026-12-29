@@ -1232,6 +1232,9 @@ button {
    headers never leave the frame while hunting for the rightmost columns. */
 .table-scroll {
   overflow-x: auto;
+  /* The table's room is the window less the sidebar, so the columns to drop
+     are chosen by this width and not by the window's. */
+  container-type: inline-size;
 }
 
 /* Fade at whichever edge has content past it, so a clipped column reads as
@@ -1345,14 +1348,31 @@ button {
 
 /* Below this width the table cannot fit, so hide the columns that take the most
    width and matter the least. Both stay in the drawer and in the JSON
-   download. */
-@media (max-width: 1200px) {
+   download. A table with every column and one score needs about 1110px, and
+   without metadata about 1000px; a table that is still too wide scrolls. */
+@container (max-width: 1120px) {
   .case-table .meta-col {
     display: none;
   }
 }
 
-@media (max-width: 1000px) {
+/* Then the value cells give way, before the table has to scroll. Whole pixels,
+   since the ellipsis is misplaced only at the fractional widths that `ch`
+   gives. */
+@container (max-width: 1000px) {
+  .case-table .value-compact {
+    max-width: 136px;
+    text-overflow: ellipsis;
+  }
+}
+
+@container (max-width: 860px) {
+  .case-table .value-compact {
+    max-width: 88px;
+  }
+}
+
+@container (max-width: 700px) {
   .case-table .latency-col {
     display: none;
   }
@@ -3279,6 +3299,19 @@ details summary {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* A flex container would lay the summary beside the text. */
+.outcome-reason-folded {
+  display: block;
+}
+
+.outcome-reason-folded > summary {
+  cursor: pointer;
+}
+
+.outcome-reason-folded[open] > summary {
+  margin-bottom: 6px;
 }
 
 .outcome-reason {

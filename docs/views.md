@@ -278,8 +278,9 @@ The renderer gets two values, both as the run stores them:
   every eval runner, because it needs nothing from the evaluator.
 
 The view is stored with the other views of the run, and the pane shows it at the top of the result's
-card. Two registrations cannot claim the same evaluator. A renderer that raises gives no view, as
-for a value.
+card, with the reason folded under it. In the table, the view's summary stands under the score in
+place of the reason. Two registrations cannot claim the same evaluator. A renderer that raises gives
+no view, as for a value.
 
 ### Details from the evaluator
 

@@ -3,7 +3,8 @@
 // value, the reason, and `evaluator.arguments` (e.g. the params a ToolCalled
 // evaluator was checking) are shown in full.
 // The reason shows inline below failing assertions and any score that has one,
-// so the most useful explanation is visible without a click.
+// so the most useful explanation is visible without a click. A result with a
+// view shows the view's summary there instead.
 
 import { evaluatorPasses, getEvaluatorTone } from "../checks";
 import { truncate } from "../extract";
@@ -15,6 +16,7 @@ import type { CaseFocus } from "../caseSections";
 import type { CaseTrend } from "../scoreTrend";
 import type { EvaluatorResult, ResultKind } from "../types";
 import { numericValue } from "../results";
+import { readViewSummary } from "../views";
 
 interface AssertionProps {
   kind: "assertion";
@@ -98,7 +100,9 @@ function EvaluatorRow({
   // Show the reason inline for failing assertions (most useful) and for any
   // score that carries one. Passing assertions hide it to keep rows tight, since
   // it's still one click away in the drawer.
-  const reason = result.reason ?? "";
+  // A view's summary is its author's own short form of the result, so it
+  // stands in for the first words of a reason written for a log.
+  const reason = readViewSummary(result.view) || (result.reason ?? "");
   const showReasonInline =
     reason !== "" && (kind === "score" || result.value !== true);
 

@@ -58,14 +58,23 @@ export function OutcomeCard({ outcome }: { outcome: EvaluatorResult }) {
         </div>
       )}
 
-      <div className="outcome-section">
-        <div className="outcome-section-label">reason</div>
-        {reason ? (
+      {hasBlocks(view) && reason ? (
+        // The view is the readable form of what the reason says in one run of
+        // text, so the text waits folded and the two are not read twice.
+        <details className="outcome-section outcome-reason-folded">
+          <summary className="outcome-section-label">reason</summary>
           <p className="outcome-reason">{reason}</p>
-        ) : (
-          <span className="json-null">(none)</span>
-        )}
-      </div>
+        </details>
+      ) : (
+        <div className="outcome-section">
+          <div className="outcome-section-label">reason</div>
+          {reason ? (
+            <p className="outcome-reason">{reason}</p>
+          ) : (
+            <span className="json-null">(none)</span>
+          )}
+        </div>
+      )}
 
       <div className="outcome-section">
         <div className="outcome-section-label">evaluator</div>

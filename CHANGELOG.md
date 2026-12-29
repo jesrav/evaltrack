@@ -41,7 +41,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Experimental: the `image` and `file` blocks, which show a file of the run in a custom view.
 - Experimental: `evaltrack.views.register_evaluator`, which registers a renderer for the results of
   the evaluators it names. The renderer gets the result and the attempt it judges. The view is
-  stored with the other views of the run and shown in the result's card.
+  stored with the other views of the run and shown in the result's card. The card then keeps the
+  reason folded, and the table shows the view's summary under the score in place of the reason.
 - A table cell or a `key_value` value can be a badge, to colour a short status.
 - A section of the case pane, such as the output, closes and opens with a click on its heading. The
   dashboard remembers the choice, and a section opened from a cell in the table stays open.
@@ -55,6 +56,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- The case table drops the metadata column, and then narrows the input and output cells, by the
+  width the table has and not by the window's. A table that fits beside the sidebar no longer
+  scrolls with its last column under the fade.
 - The fingerprint of a binary value can now carry `media_type`, `name` and `stored` beside `sha256`
   and `size`.
 
